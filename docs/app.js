@@ -113,37 +113,25 @@ function addShading(items, level, seed) {
   return out;
 }
 
-// Mosaik (Stufe Meister): Fläche in Voronoi-Zellen zerlegen, Farbton von hell (links oben) nach dunkel (rechts unten)
+// Mosaik (Stufe Meister): Fläche in rechteckige Kacheln zerlegen, Farbton von hell (links oben) nach dunkel (rechts unten)
 function mosaic(s, w, h, base, tone, rnd) {
   const n = Math.max(4, Math.min(36, Math.round(s.n / 1300)));
   const cols = Math.max(1, Math.round(Math.sqrt(n * w / Math.max(h, 1))));
   const rows = Math.max(1, Math.round(n / cols));
-  const sites = [];
-  for (let r = 0; r < rows; r++) for (let c = 0; c < cols; c++) {
-    sites.push([s.x0 + (c + 0.2 + rnd() * 0.6) * w / cols, s.y0 + (r + 0.2 + rnd() * 0.6) * h / rows]);
-  }
-  const box = [[s.x0 - 3, s.y0 - 3], [s.x1 + 3, s.y0 - 3], [s.x1 + 3, s.y1 + 3], [s.x0 - 3, s.y1 + 3]];
+  // Rechteck-Kacheln: gleich hohe Reihen, jede Reihe mit leicht unterschiedlich breiten Kacheln
   const dark = tone[0], light = tone[1] || base;
-  return sites.map((si, i) => {
-    let poly = box;
-    sites.forEach((sj, j) => {
-      if (i === j || poly.length < 3) return;
-      const nx = sj[0] - si[0], ny = sj[1] - si[1], mx = (si[0] + sj[0]) / 2, my = (si[1] + sj[1]) / 2;
-      const inside = p => (p[0] - mx) * nx + (p[1] - my) * ny <= 0;
-      const res = [];
-      poly.forEach((a, q) => {
-        const b = poly[(q + 1) % poly.length], ia = inside(a), ib = inside(b);
-        if (ia) res.push(a);
-        if (ia !== ib) {
-          const da = (a[0] - mx) * nx + (a[1] - my) * ny, db = (b[0] - mx) * nx + (b[1] - my) * ny, t = da / (da - db);
-          res.push([a[0] + (b[0] - a[0]) * t, a[1] + (b[1] - a[1]) * t]);
-        }
-      });
-      poly = res;
+  const x0 = s.x0 - 3, y0 = s.y0 - 3, ww = w + 6, rh = (h + 6) / rows, cells = [];
+  for (let r = 0; r < rows; r++) {
+    const wts = Array.from({ length: cols }, () => 0.7 + rnd() * 0.6), sum = wts.reduce((a, b) => a + b, 0);
+    let x = x0;
+    wts.forEach(wt => {
+      const cw = ww * wt / sum, y = y0 + r * rh;
+      const f = ((x + cw / 2 - s.x0) / w) * 0.45 + ((y + rh / 2 - s.y0) / h) * 0.55 + (rnd() - 0.5) * 0.35;
+      cells.push([[[x, y], [x + cw, y], [x + cw, y + rh], [x, y + rh]], f < 0.36 ? light : f > 0.68 ? dark : base]);
+      x += cw;
     });
-    const f = ((si[0] - s.x0) / w) * 0.45 + ((si[1] - s.y0) / h) * 0.55 + (rnd() - 0.5) * 0.35;
-    return [poly, f < 0.36 ? light : f > 0.68 ? dark : base];
-  }).filter(([p]) => p.length >= 3);
+  }
+  return cells;
 }
 
 function computeLabels(items, minD = 5.5) {

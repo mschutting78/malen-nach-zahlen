@@ -915,7 +915,7 @@ const CATEGORIES = {
 
 // Farbtöne für Schatten (dunkler) und Lichter (heller) bei Mittel/Profi
 const TONES = {
-  '#8fd3ff': ['#3b82f6', '#cfefff'], '#cfefff': ['#8fd3ff', '#ffffff'], '#ffd3a5': ['#ff9f43', '#fff3a0'],
+  '#8fd3ff': ['#3b82f6', '#cfefff'], '#cfefff': ['#8fd3ff', '#e3f6ff'], '#ffd3a5': ['#ff9f43', '#fff3a0'],
   '#ffd93b': ['#ff9f43', '#fff3a0'], '#fff3a0': ['#ffd93b', '#ffffff'], '#ff9f43': ['#e8692b', '#ffd93b'],
   '#ff5a5f': ['#c62f3a', '#ff9ecd'], '#ff9ecd': ['#ff5a5f', '#ffd6e7'], '#ffd6e7': ['#ff9ecd', '#ffffff'],
   '#a77bff': ['#6f4bd8', '#d9ccff'], '#d9ccff': ['#a77bff', '#ffffff'], '#3b82f6': ['#2b4c9b', '#8fd3ff'],
@@ -933,7 +933,8 @@ Object.assign(COLOR_NAMES, {
 const LEVELS = {
   leicht: { name: 'Leicht', emoji: '🐣' },
   mittel: { name: 'Mittel', emoji: '🦊' },
-  profi: { name: 'Profi', emoji: '🦉' }
+  profi: { name: 'Profi', emoji: '🦉' },
+  meister: { name: 'Meister', emoji: '🎨' }
 };
 
 function generatePicture(cat, seed, avoidTitle, level = 'leicht') {

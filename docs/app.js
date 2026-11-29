@@ -77,7 +77,9 @@ function addShading(items, level, seed) {
     if (!s) st.set(id, s = { n: 0, x0: x, x1: x, y0: y, y1: y });
     s.n++; if (x < s.x0) s.x0 = x; if (x > s.x1) s.x1 = x; if (y < s.y0) s.y0 = y; if (y > s.y1) s.y1 = y;
   }
-  const minShade = level === 'profi' ? 2200 : 5000, minLight = level === 'profi' ? 7000 : Infinity;
+  const minShade = level === 'mittel' ? 5000 : level === 'profi' ? 2200 : 1500;
+  const minLight = level === 'profi' ? 7000 : Infinity;
+  const minMosaic = level === 'meister' ? 4000 : Infinity;
   const out = [];
   items.forEach((it, k) => {
     const idx = out.length;
@@ -85,6 +87,11 @@ function addShading(items, level, seed) {
     const s = st.get(k + 1), tone = TONES[it.c];
     if (it.t !== 'r' || !s || !tone || s.n < minShade) return;
     const w = s.x1 - s.x0, h = s.y1 - s.y0;
+    if (s.n >= minMosaic) {
+      mosaic(s, w, h, it.c, tone, rnd).forEach(([poly, c]) => out.push({ t: 'r', d: G.d(G.poly(poly)), c, clip: idx }));
+      out.push({ t: 'l', d: it.d, w: 2 });
+      return;
+    }
     let shade;
     if (w > 300) {
       const top = s.y0 < 5, amp = Math.min(14, h * 0.08), pts = [];
@@ -104,6 +111,39 @@ function addShading(items, level, seed) {
     out.push({ t: 'l', d: it.d, w: 2 });
   });
   return out;
+}
+
+// Mosaik (Stufe Meister): Fläche in Voronoi-Zellen zerlegen, Farbton von hell (links oben) nach dunkel (rechts unten)
+function mosaic(s, w, h, base, tone, rnd) {
+  const n = Math.max(4, Math.min(36, Math.round(s.n / 1300)));
+  const cols = Math.max(1, Math.round(Math.sqrt(n * w / Math.max(h, 1))));
+  const rows = Math.max(1, Math.round(n / cols));
+  const sites = [];
+  for (let r = 0; r < rows; r++) for (let c = 0; c < cols; c++) {
+    sites.push([s.x0 + (c + 0.2 + rnd() * 0.6) * w / cols, s.y0 + (r + 0.2 + rnd() * 0.6) * h / rows]);
+  }
+  const box = [[s.x0 - 3, s.y0 - 3], [s.x1 + 3, s.y0 - 3], [s.x1 + 3, s.y1 + 3], [s.x0 - 3, s.y1 + 3]];
+  const dark = tone[0], light = tone[1] || base;
+  return sites.map((si, i) => {
+    let poly = box;
+    sites.forEach((sj, j) => {
+      if (i === j || poly.length < 3) return;
+      const nx = sj[0] - si[0], ny = sj[1] - si[1], mx = (si[0] + sj[0]) / 2, my = (si[1] + sj[1]) / 2;
+      const inside = p => (p[0] - mx) * nx + (p[1] - my) * ny <= 0;
+      const res = [];
+      poly.forEach((a, q) => {
+        const b = poly[(q + 1) % poly.length], ia = inside(a), ib = inside(b);
+        if (ia) res.push(a);
+        if (ia !== ib) {
+          const da = (a[0] - mx) * nx + (a[1] - my) * ny, db = (b[0] - mx) * nx + (b[1] - my) * ny, t = da / (da - db);
+          res.push([a[0] + (b[0] - a[0]) * t, a[1] + (b[1] - a[1]) * t]);
+        }
+      });
+      poly = res;
+    });
+    const f = ((si[0] - s.x0) / w) * 0.45 + ((si[1] - s.y0) / h) * 0.55 + (rnd() - 0.5) * 0.35;
+    return [poly, f < 0.36 ? light : f > 0.68 ? dark : base];
+  }).filter(([p]) => p.length >= 3);
 }
 
 function computeLabels(items, minD = 5.5) {
@@ -146,7 +186,7 @@ function newPicture(cat, avoidTitle) {
   const seed = (Math.random() * 2 ** 31) | 0;
   const g = generatePicture(cat, seed, avoidTitle, level);
   const items = level === 'leicht' ? g.items : addShading(g.items, level, seed);
-  const { labels, tiny } = computeLabels(items, level === 'profi' ? 4.5 : 5.5);
+  const { labels, tiny } = computeLabels(items, { leicht: 5.5, mittel: 5.5, profi: 4.5, meister: 4 }[level]);
   const palette = [];
   items.forEach((it, k) => {
     if (it.t === 'r' && !tiny.includes(k) && !palette.includes(it.c)) palette.push(it.c);

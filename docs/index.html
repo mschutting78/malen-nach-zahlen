@@ -1,0 +1,81 @@
+<!doctype html>
+<html lang="de">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover,user-scalable=no">
+<meta name="theme-color" content="#ff7a59">
+<meta name="description" content="Malen nach Zahlen für Kinder – Zufallsbilder mit Tieren, Essen, Trinken, Bergen und Meer.">
+<title>Malen nach Zahlen</title>
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="icon" href="icon.svg" type="image/svg+xml">
+<link rel="apple-touch-icon" href="icon-192.png">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-title" content="Malen">
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+
+<section id="home" class="screen active">
+  <header class="home-head">
+    <img src="icon.svg" alt="" class="logo">
+    <h1>Malen nach Zahlen</h1>
+    <p>Was möchtest du heute malen?</p>
+  </header>
+  <button id="continue" class="continue" hidden>
+    <img id="contThumb" alt="">
+    <span><b>Weitermalen</b><small id="contInfo"></small></span>
+    <span class="arrow">▶</span>
+  </button>
+  <div class="cats" id="cats"></div>
+  <button id="toGallery" class="gallery-btn">🖼️ Meine Bilder</button>
+</section>
+
+<section id="paint" class="screen">
+  <header class="bar">
+    <button id="back" class="icon" aria-label="Zurück">⬅</button>
+    <div class="title" id="ptitle"></div>
+    <button id="hint" class="icon" aria-label="Hilfe" aria-pressed="false">💡</button>
+    <button id="newPic" class="icon" aria-label="Neues Bild">🎲</button>
+    <button id="share" class="icon" aria-label="Teilen">📤</button>
+  </header>
+  <div class="progress"><div id="pbar"></div></div>
+  <div id="stage">
+    <svg id="svg" viewBox="0 0 400 500" preserveAspectRatio="xMidYMid meet"><g id="world"></g></svg>
+    <div class="zoom">
+      <button id="zin" aria-label="Vergrößern">＋</button>
+      <button id="zout" aria-label="Verkleinern">－</button>
+    </div>
+  </div>
+  <nav id="palette" class="palette" aria-label="Farben"></nav>
+</section>
+
+<section id="gallery" class="screen">
+  <header class="bar">
+    <button id="gBack" class="icon" aria-label="Zurück">⬅</button>
+    <div class="title">🖼️ Meine Bilder</div>
+  </header>
+  <div id="grid" class="grid"></div>
+  <p id="gEmpty" class="empty" hidden>Hier ist noch nichts.<br>Mal dein erstes Bild! 🎨</p>
+</section>
+
+<div id="done" class="overlay" hidden>
+  <div class="card">
+    <div class="big">🎉</div>
+    <h2>Super gemacht!</h2>
+    <img id="doneImg" alt="Dein fertiges Bild">
+    <button id="doneShare" class="btn whatsapp">📤 Per WhatsApp schicken</button>
+    <div class="row">
+      <button id="doneNew" class="btn">✨ Neues Bild</button>
+      <button id="doneGallery" class="btn light">🖼️ Galerie</button>
+    </div>
+  </div>
+</div>
+
+<canvas id="confetti"></canvas>
+<div id="toast" role="status"></div>
+
+<script src="motifs.js"></script>
+<script src="app.js"></script>
+</body>
+</html>

@@ -157,6 +157,7 @@ function sun(S, cx, cy, r) {
   }
   S.add(rays, C.orange);
   S.add(G.circ(cx, cy, r), C.yellow);
+  if (S.level && S.level !== 'leicht') return;
   S.fix(G.circ(cx - r * 0.34, cy - r * 0.12, r * 0.09), C.black, { ns: 1 });
   S.fix(G.circ(cx + r * 0.34, cy - r * 0.12, r * 0.09), C.black, { ns: 1 });
   S.ln(G.curve([[cx - r * 0.38, cy + r * 0.22], [cx, cy + r * 0.48], [cx + r * 0.38, cy + r * 0.22]]), 2.5);
@@ -276,6 +277,12 @@ function catScene(S) {
   for (const sx of [-1, 1]) {
     S.ln(T(G.line([[sx * 30, -33], [sx * 64, -40]])), 2);
     S.ln(T(G.line([[sx * 30, -26], [sx * 64, -24]])), 2);
+  }
+  if (S.chance(0.5)) { // Wollknäuel
+    const yc = S.pick([C.red, C.blue, C.purple, C.pink]);
+    S.ln(T(G.curve([[30, 110], [55, 122], [80, 112]])), 2.5);
+    S.add(T(G.circ(98, 104, 28)), yc);
+    S.ln(T([...G.curve([[76, 92], [96, 104], [116, 120]]), ...G.curve([[84, 82], [104, 94], [122, 108]]), ...G.curve([[80, 118], [92, 100], [110, 84]])]), 2);
   }
   meadowFlowers(S);
 }
@@ -906,12 +913,37 @@ const CATEGORIES = {
   meer: { name: 'Meer', emoji: '🌊', color: '#4fb3ff', gens: [beachScene, underwaterScene] }
 };
 
-function generatePicture(cat, seed, avoidTitle) {
+// Farbtöne für Schatten (dunkler) und Lichter (heller) bei Mittel/Profi
+const TONES = {
+  '#8fd3ff': ['#3b82f6', '#cfefff'], '#cfefff': ['#8fd3ff', '#ffffff'], '#ffd3a5': ['#ff9f43', '#fff3a0'],
+  '#ffd93b': ['#ff9f43', '#fff3a0'], '#fff3a0': ['#ffd93b', '#ffffff'], '#ff9f43': ['#e8692b', '#ffd93b'],
+  '#ff5a5f': ['#c62f3a', '#ff9ecd'], '#ff9ecd': ['#ff5a5f', '#ffd6e7'], '#ffd6e7': ['#ff9ecd', '#ffffff'],
+  '#a77bff': ['#6f4bd8', '#d9ccff'], '#d9ccff': ['#a77bff', '#ffffff'], '#3b82f6': ['#2b4c9b', '#8fd3ff'],
+  '#2b4c9b': ['#1c2f66', '#3b82f6'], '#2ec4b6': ['#1f8a80', '#c8f7dc'], '#c8f7dc': ['#a6e07a', '#ffffff'],
+  '#4caf50': ['#2e7d32', '#a6e07a'], '#a6e07a': ['#4caf50', '#c8f7dc'], '#2e7d32': ['#1d5220', '#4caf50'],
+  '#8d5a3b': ['#5e3a24', '#d9a066'], '#d9a066': ['#8d5a3b', '#f3d9a4'], '#f3d9a4': ['#d9a066', '#ffffff'],
+  '#ffffff': ['#dcdcdc', null], '#dcdcdc': ['#9e9e9e', '#ffffff'], '#9e9e9e': ['#7c8fa6', '#dcdcdc'],
+  '#7c8fa6': ['#4f5d70', '#dcdcdc'], '#e3f6ff': ['#cfefff', '#ffffff']
+};
+Object.assign(COLOR_NAMES, {
+  '#e8692b': 'Dunkelorange', '#c62f3a': 'Dunkelrot', '#6f4bd8': 'Dunkellila', '#1c2f66': 'Nachtblau',
+  '#1f8a80': 'Petrol', '#1d5220': 'Tannengrün', '#5e3a24': 'Dunkelbraun', '#4f5d70': 'Schiefergrau'
+});
+
+const LEVELS = {
+  leicht: { name: 'Leicht', emoji: '🐣' },
+  mittel: { name: 'Mittel', emoji: '🦊' },
+  profi: { name: 'Profi', emoji: '🦉' }
+};
+
+function generatePicture(cat, seed, avoidTitle, level = 'leicht') {
   const gens = CATEGORIES[cat].gens;
   let S;
   for (let attempt = 0; attempt < 6; attempt++) {
     S = new Scene(seed + attempt * 7919);
-    const g = gens[Math.floor(S.rng() * gens.length)];
+    S.level = level;
+    let g = gens[Math.floor(S.rng() * gens.length)];
+    if (Array.isArray(g)) g = g[Math.floor(S.rng() * g.length)];
     g(S);
     if (gens.length === 1 || S.title !== avoidTitle) break;
   }

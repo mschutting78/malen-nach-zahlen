@@ -36,24 +36,80 @@ const LS = {
 /* ---------- Zahlen-Positionen berechnen ---------- */
 // Alle Flächen werden in eine unsichtbare Leinwand gezeichnet. Für jede Fläche wird der Punkt gesucht,
 // der am weitesten vom Rand entfernt ist – dort steht die Zahl. Sehr kleine Flächen werden vorab eingefärbt.
-function computeLabels(items) {
+// Zeichnet alle Elemente (Schattierungen nur innerhalb ihrer Fläche)
+function drawItems(ctx, items, style) {
+  items.forEach((it, k) => {
+    const p = new Path2D(it.d);
+    if (it.t === 'l') { style.line(it); ctx.stroke(p); return; }
+    if (it.clip != null) { ctx.save(); ctx.clip(new Path2D(items[it.clip].d), items[it.clip].fr || 'nonzero'); }
+    style.fill(it, k); ctx.fill(p, it.fr || 'nonzero');
+    if (style.stroke(it)) ctx.stroke(p);
+    if (it.clip != null) ctx.restore();
+  });
+}
+
+function rasterOwners(items) {
   const cv = document.createElement('canvas'); cv.width = W; cv.height = H;
   const ctx = cv.getContext('2d', { willReadFrequently: true });
   ctx.fillStyle = '#000'; ctx.fillRect(0, 0, W, H);
   ctx.lineJoin = 'round'; ctx.lineCap = 'round'; ctx.strokeStyle = '#000';
-  items.forEach((it, k) => {
-    const p = new Path2D(it.d);
-    if (it.t === 'l') { ctx.lineWidth = it.w + 1.5; ctx.stroke(p); return; }
-    const id = k + 1;
-    ctx.fillStyle = it.t === 'r' ? `rgb(${id & 255},${(id >> 8) & 255},7)` : '#000';
-    ctx.fill(p, it.fr || 'nonzero');
-    ctx.lineWidth = 2.5; ctx.stroke(p);
+  drawItems(ctx, items, {
+    line: it => { ctx.lineWidth = it.w + 1.5; },
+    fill: (it, k) => { const id = k + 1; ctx.fillStyle = it.t === 'r' ? `rgb(${id & 255},${(id >> 8) & 255},7)` : '#000'; },
+    stroke: () => { ctx.lineWidth = 2.5; return true; }
   });
   const data = ctx.getImageData(0, 0, W, H).data, N = W * H;
-  const own = new Int32Array(N), dist = new Float32Array(N);
+  const own = new Int32Array(N);
+  for (let p = 0; p < N; p++) own[p] = data[p * 4 + 2] === 7 ? data[p * 4] + data[p * 4 + 1] * 256 : 0;
+  return own;
+}
+
+/* ---------- Schattierung für größere Kinder ---------- */
+// Große Flächen bekommen einen Schatten (dunklerer Ton), bei „Profi“ auch ein Licht (hellerer Ton).
+function addShading(items, level, seed) {
+  const rnd = rng32(seed ^ 0x5bd1e995);
+  const own = rasterOwners(items);
+  const st = new Map();
+  for (let p = 0; p < own.length; p++) {
+    const id = own[p]; if (!id) continue;
+    const x = p % W, y = (p / W) | 0;
+    let s = st.get(id);
+    if (!s) st.set(id, s = { n: 0, x0: x, x1: x, y0: y, y1: y });
+    s.n++; if (x < s.x0) s.x0 = x; if (x > s.x1) s.x1 = x; if (y < s.y0) s.y0 = y; if (y > s.y1) s.y1 = y;
+  }
+  const minShade = level === 'profi' ? 2200 : 5000, minLight = level === 'profi' ? 7000 : Infinity;
+  const out = [];
+  items.forEach((it, k) => {
+    const idx = out.length;
+    out.push(it);
+    const s = st.get(k + 1), tone = TONES[it.c];
+    if (it.t !== 'r' || !s || !tone || s.n < minShade) return;
+    const w = s.x1 - s.x0, h = s.y1 - s.y0;
+    let shade;
+    if (w > 300) {
+      const top = s.y0 < 5, amp = Math.min(14, h * 0.08), pts = [];
+      const yb = top ? s.y0 + h * 0.3 : s.y1 - h * 0.38;
+      for (let i = 0; i <= 8; i++) pts.push([-20 + i * 55, yb + (i % 2 ? -amp : amp) * (0.6 + rnd() * 0.8)]);
+      const edge = top ? -30 : 530;
+      const segs = G.smooth(pts, false);
+      segs.push(['L', 420, edge], ['L', -20, edge], ['Z']);
+      shade = G.d(segs);
+    } else {
+      shade = G.d(G.ell(s.x0 + w * (0.68 + rnd() * 0.1), s.y0 + h * 0.82, w * 0.5, h * 0.42, -0.3 + rnd() * 0.3));
+    }
+    out.push({ t: 'r', d: shade, c: tone[0], clip: idx });
+    if (s.n >= minLight && tone[1] && w <= 300) {
+      out.push({ t: 'r', d: G.d(G.ell(s.x0 + w * 0.32, s.y0 + h * 0.3, w * 0.17, h * 0.13, rnd() - 0.5)), c: tone[1], clip: idx });
+    }
+    out.push({ t: 'l', d: it.d, w: 2 });
+  });
+  return out;
+}
+
+function computeLabels(items, minD = 5.5) {
+  const own = rasterOwners(items), N = W * H;
+  const dist = new Float32Array(N);
   for (let p = 0; p < N; p++) {
-    const o = p * 4;
-    own[p] = data[o + 2] === 7 ? data[o] + data[o + 1] * 256 : 0;
     const x = p % W, y = (p / W) | 0;
     dist[p] = (own[p] === 0 || x === 0 || y === 0 || x === W - 1 || y === H - 1) ? 0 : 1e9;
   }
@@ -76,27 +132,30 @@ function computeLabels(items) {
   items.forEach((it, k) => {
     if (it.t !== 'r') return;
     const b = best.get(k + 1);
-    if (!b || b.d < 5.5) { tiny.push(k); return; }
+    if (!b || b.d < minD) { tiny.push(k); return; }
     const x = b.p % W + 0.5, y = ((b.p / W) | 0) + 0.5;
-    labels[k] = [x, y, Math.round(Math.min(26, Math.max(9, b.d * 1.1)))];
+    labels[k] = [x, y, Math.round(Math.min(26, Math.max(8, b.d * 1.1)))];
   });
   return { labels, tiny };
 }
 
 /* ---------- Bild erzeugen ---------- */
+let level = LEVELS[LS.get('mnz-level')] ? LS.get('mnz-level') : 'mittel';
+
 function newPicture(cat, avoidTitle) {
   const seed = (Math.random() * 2 ** 31) | 0;
-  const g = generatePicture(cat, seed, avoidTitle);
-  const { labels, tiny } = computeLabels(g.items);
+  const g = generatePicture(cat, seed, avoidTitle, level);
+  const items = level === 'leicht' ? g.items : addShading(g.items, level, seed);
+  const { labels, tiny } = computeLabels(items, level === 'profi' ? 4.5 : 5.5);
   const palette = [];
-  g.items.forEach((it, k) => {
+  items.forEach((it, k) => {
     if (it.t === 'r' && !tiny.includes(k) && !palette.includes(it.c)) palette.push(it.c);
   });
-  // vorgefärbte Mini-Flächen, deren Farbe sonst nirgends vorkommt, brauchen keinen Farbtopf
+  palette.sort((a, b) => colorKey(a) - colorKey(b));
   return {
     id: 'p' + Date.now().toString(36) + Math.random().toString(36).slice(2, 6),
-    cat, title: g.title, seed, created: Date.now(), updated: Date.now(),
-    items: g.items, labels, palette, filled: tiny.slice(), pre: tiny.length, done: false, started: false
+    cat, title: g.title, seed, level, created: Date.now(), updated: Date.now(),
+    items, labels, palette, filled: tiny.slice(), pre: tiny.length, done: false, started: false
   };
 }
 
@@ -108,6 +167,16 @@ function numOf(k) { return pic.palette.indexOf(pic.items[k].c) + 1; }
 function regionsOf(n) { return pic.items.map((it, k) => k).filter(k => pic.items[k].t === 'r' && numOf(k) === n); }
 function remaining(n) { return regionsOf(n).filter(k => !filled.has(k)).length; }
 function totalRegions() { return pic.items.filter(it => it.t === 'r').length; }
+
+// Sortierschlüssel für die Farbleiste: nach Farbton, ähnliche Töne nebeneinander, Grautöne am Ende
+function colorKey(hex) {
+  const n = parseInt(hex.slice(1), 16), r = (n >> 16) / 255, g = ((n >> 8) & 255) / 255, b = (n & 255) / 255;
+  const mx = Math.max(r, g, b), mn = Math.min(r, g, b), d = mx - mn, l = (mx + mn) / 2;
+  if (d < 0.12) return 1000 - l;
+  let h = mx === r ? ((g - b) / d) % 6 : mx === g ? (b - r) / d + 2 : (r - g) / d + 4;
+  h = (h * 60 + 360 + 15) % 360;
+  return Math.round(h / 30) * 10 + (1 - l) * 9;
+}
 
 function mix(hex, f) {
   const n = parseInt(hex.slice(1), 16), r = n >> 16, g = (n >> 8) & 255, b = n & 255;
@@ -150,6 +219,12 @@ function renderHome() {
     b.onclick = () => startNew(null);
     box.appendChild(b);
   }
+  const lv = $('levels');
+  lv.innerHTML = Object.entries(LEVELS).map(([k, l]) =>
+    `<button data-l="${k}" class="${k === level ? 'on' : ''}" aria-pressed="${k === level}">${l.emoji} ${l.name}</button>`).join('');
+  lv.querySelectorAll('button').forEach(b => b.onclick = () => {
+    level = b.dataset.l; LS.set('mnz-level', level); renderHome();
+  });
   const last = LS.get('mnz-last');
   $('continue').hidden = true;
   if (last) DB.get(last).then(p => {
@@ -183,16 +258,21 @@ function openPicture(p) {
   renderPalette();
   applyHighlights();
   updateProgress();
-  $('ptitle').textContent = `${CATEGORIES[p.cat].emoji} ${p.title}`;
+  $('ptitle').textContent = `${CATEGORIES[p.cat].emoji} ${p.title}` + (p.level && p.level !== 'leicht' ? ` · ${LEVELS[p.level].emoji}` : '');
   if (pic.started) LS.set('mnz-last', pic.id);
   show('paint');
 }
 
 /* ---------- Bild anzeigen ---------- */
 function renderPicture() {
-  const out = [];
+  const out = [], clips = new Set(pic.items.filter(it => it.clip != null).map(it => it.clip));
+  if (clips.size) {
+    out.push('<defs>');
+    clips.forEach(k => out.push(`<clipPath id="cp${k}"><path d="${pic.items[k].d}"${pic.items[k].fr ? ` clip-rule="${pic.items[k].fr}"` : ''}/></clipPath>`));
+    out.push('</defs>');
+  }
   pic.items.forEach((it, k) => {
-    const fr = it.fr ? ` fill-rule="${it.fr}"` : '';
+    const fr = (it.fr ? ` fill-rule="${it.fr}"` : '') + (it.clip != null ? ` clip-path="url(#cp${it.clip})"` : '');
     if (it.t === 'r') out.push(`<path class="r" data-i="${k}" d="${it.d}"${fr}/>`);
     else if (it.t === 'f') out.push(`<path class="f${it.ns ? ' ns' : ''}" d="${it.d}"${fr} style="fill:${it.c}"/>`);
     else out.push(`<path class="l" d="${it.d}" stroke-width="${it.w}"/>`);
@@ -315,12 +395,10 @@ function renderToCanvas(scale) {
   ctx.scale(scale, scale);
   ctx.fillStyle = '#fff'; ctx.fillRect(0, 0, W, H);
   ctx.lineJoin = 'round'; ctx.lineCap = 'round'; ctx.strokeStyle = '#3d3d3d';
-  pic.items.forEach((it, k) => {
-    const p = new Path2D(it.d);
-    if (it.t === 'l') { ctx.lineWidth = it.w; ctx.stroke(p); return; }
-    ctx.fillStyle = it.t === 'f' ? it.c : (filled.has(k) ? it.c : '#fff');
-    ctx.fill(p, it.fr || 'nonzero');
-    if (!(it.t === 'f' && it.ns)) { ctx.lineWidth = it.t === 'f' ? 1.5 : 2; ctx.stroke(p); }
+  drawItems(ctx, pic.items, {
+    line: it => { ctx.lineWidth = it.w; },
+    fill: (it, k) => { ctx.fillStyle = it.t === 'f' ? it.c : (filled.has(k) ? it.c : '#fff'); },
+    stroke: it => { ctx.lineWidth = it.t === 'f' ? 1.5 : 2; return !(it.t === 'f' && it.ns); }
   });
   return cv;
 }

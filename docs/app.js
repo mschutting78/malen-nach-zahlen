@@ -79,11 +79,12 @@ function addShading(items, level, seed) {
     s.n++; if (x < s.x0) s.x0 = x; if (x > s.x1) s.x1 = x; if (y < s.y0) s.y0 = y; if (y > s.y1) s.y1 = y;
   }
   const minShade = level === 'mittel' ? 1300 : level === 'profi' ? 650 : 600;
-  const minLight = level === 'profi' ? 3000 : Infinity;
+  const minLight = level === 'profi' ? 1400 : level === 'mittel' ? 3500 : Infinity;
   const minMosaic = level === 'meister' ? 1200 : Infinity;
   // Farbverlauf: große Flächen werden in Streifen von hell (oben) nach dunkel (unten) geteilt
-  const bandCount = n => level === 'mittel' ? (n >= 14000 ? 4 : n >= 2600 ? 3 : 0)
-    : level === 'profi' ? (n >= 16000 ? 5 : n >= 5500 ? 4 : n >= 1500 ? 3 : 0) : 0;
+  // Anzahl Streifen nach Höhe der Fläche: mittel ca. alle 38 px, profi ca. alle 26 px
+  const bandCount = (n, h) => level === 'mittel' ? (n >= 1800 && h >= 45 ? Math.min(8, Math.max(3, Math.round(h / 38))) : 0)
+    : level === 'profi' ? (n >= 900 && h >= 34 ? Math.min(12, Math.max(3, Math.round(h / 26))) : 0) : 0;
   const out = [];
   items.forEach((it, k) => {
     const idx = out.length;
@@ -96,9 +97,10 @@ function addShading(items, level, seed) {
       out.push({ t: 'l', d: it.d, w: 2 });
       return;
     }
-    const nb = h >= 36 ? bandCount(s.n) : 0;
+    // Streifen-Verlauf nur für breite Hintergründe (Himmel, Meer, Wiese) – Figuren bekommen Schatten + Licht
+    const nb = w > 250 ? bandCount(s.n, h) : 0;
     if (nb) {
-      gradientBands(s, w, h, it.c, nb, rnd).forEach(([d, c]) => { if (c !== it.c) out.push({ t: 'r', d, c, clip: idx }); });
+      gradientBands(s, w, h, it.c, nb, rnd).forEach(([d, c]) => out.push({ t: 'r', d, c, clip: idx }));
       out.push({ t: 'l', d: it.d, w: 2 });
       return;
     }
@@ -132,14 +134,11 @@ function toneLadder(base) {
 // Verlauf: n leicht gewellte, schräge Streifen; Farben von hell nach dunkel
 function gradientBands(s, w, h, base, n, rnd) {
   const { up, dn } = toneLadder(base);
-  // Farbfolge: Grundfarbe in der Mitte, oben hell, unten dunkel
-  let cols;
-  if (n === 3) cols = [up[up.length - 1] || base, base, dn[0] || base];
-  else if (n === 4) cols = up.length ? [up[up.length - 1], base, dn[0] || base, dn[1] || dn[0] || base] : [base, base, dn[0] || base, dn[1] || base];
-  else cols = [up[0] || up[1] || base, up[1] || base, base, dn[0] || base, dn[1] || dn[0] || base];
-  // Doppelte direkt nacheinander zusammenlegen
-  const merged = [];
-  cols.forEach(c => { if (merged.length && merged[merged.length - 1].c === c) merged[merged.length - 1].k++; else merged.push({ c, k: 1 }); });
+  // Farbfolge: Tonleiter hell → dunkel, auf n Streifen verteilt (gleiche Farbe darf mehrfach vorkommen,
+  // es bleiben trotzdem eigene kleine Felder)
+  const ladder = [...up, base, ...dn];
+  const lo = up.length ? 0 : ladder.indexOf(base), hi = ladder.length - 1;
+  const merged = Array.from({ length: n }, (_, i) => ({ c: ladder[Math.round(lo + (hi - lo) * i / Math.max(1, n - 1))], k: 1 }));
   const tilt = (rnd() - 0.5) * 0.35, amp = Math.min(7, h / n * 0.18), ph = rnd() * 6, cx = (s.x0 + s.x1) / 2;
   const X0 = s.x0 - 12, X1 = s.x1 + 12, step = Math.max(18, (X1 - X0) / 10);
   const edge = (y) => { const pts = []; for (let x = X0; x <= X1 + 0.1; x += step) pts.push([x, y + tilt * (x - cx) + Math.sin(x / 23 + ph) * amp]); return pts; };
@@ -159,7 +158,7 @@ function gradientBands(s, w, h, base, n, rnd) {
 
 // Mosaik (Stufe Meister): Fläche in rechteckige Kacheln zerlegen, Farbton von hell (links oben) nach dunkel (rechts unten)
 function mosaic(s, w, h, base, tone, rnd) {
-  const n = Math.max(4, Math.min(90, Math.round(s.n / 380)));
+  const n = Math.max(4, Math.min(160, Math.round(s.n / 260)));
   const cols = Math.max(1, Math.round(Math.sqrt(n * w / Math.max(h, 1))));
   const rows = Math.max(1, Math.round(n / cols));
   // Rechteck-Kacheln: gleich hohe Reihen, jede Reihe mit leicht unterschiedlich breiten Kacheln

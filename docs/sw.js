@@ -1,5 +1,5 @@
 // Offline-Cache: App startet auch ohne Internet. Bei jeder Änderung VERSION erhöhen.
-const VERSION = 'mnz-v7';
+const VERSION = 'mnz-v8';
 const FILES = ['./', 'index.html', 'style.css', 'app.js', 'motifs.js', 'animals.js', 'kawaii.js', 'manifest.webmanifest', 'icon.svg', 'icon-192.png', 'icon-512.png'];
 
 self.addEventListener('install', e => {

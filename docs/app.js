@@ -190,7 +190,7 @@ function newPicture(cat, avoidTitle) {
 
 /* ---------- Zustand ---------- */
 let pic = null, filled = new Set(), sel = 1, hint = LS.get('mnz-hint') === '1';
-let regionEls = [], glitEls = [], labelEls = {}, glitter = LS.get('mnz-glit') !== '0';
+let regionEls = [], glitEls = [], labelEls = {}, glitter = { '0': '', gems: 'gems' }[LS.get('mnz-glit')] ?? 'stars'; // 'stars' | 'gems' | '' (aus)
 
 /* ---------- Glitzer ---------- */
 // Funkelnde Sterne als Muster über ausgemalten Feldern (weiß und gold, damit es auf hellen und dunklen Farben sichtbar ist)
@@ -211,16 +211,43 @@ const GLITTER_SVG = '<pattern id="glitpat" width="42" height="42" patternUnits="
   DOTS.map(([x, y, r, c, dur, beg], i) => i % 2
     ? `<circle cx="${x}" cy="${y}" r="${r}" fill="${c}" opacity=".85"/>`
     : `<circle cx="${x}" cy="${y}" r="${r}" fill="${c}"><animate attributeName="opacity" values=".15;1;.15" dur="${dur}s" begin="${beg}s" repeatCount="indefinite"/></circle>`).join('') + '</pattern>';
-let glitPattern = null;
-function canvasGlitter(ctx) {
-  if (!glitPattern) {
-    const t = document.createElement('canvas'); t.width = 42; t.height = 42;
+// Glitzersteinchen: dicht gesetzte kleine Strass-Steinchen (versetztes Raster) mit Lichtpunkt, einige funkeln
+const GEMS = [];
+{
+  const r = rng32(777), tints = ['#ffffff', '#ffffff', '#fff6c8', '#ffe0f4', '#e0fbff'];
+  for (let row = 0; row < 4; row++) for (let col = 0; col < 4; col++)
+    GEMS.push([col * 6 + (row % 2 ? 3 : 0) + 1.5, row * 6 + 1.5, tints[(row * 4 + col) % tints.length],
+      r() < 0.45 ? +(0.9 + r() * 1.4).toFixed(2) : 0, +(r() * 1.5).toFixed(2)]);
+}
+const GEM_SVG = '<radialGradient id="gemgrad" cx="38%" cy="35%" r="70%"><stop offset="0" stop-color="#fff" stop-opacity="1"/>' +
+  '<stop offset=".45" stop-color="#fff" stop-opacity=".55"/><stop offset="1" stop-color="#fff" stop-opacity=".12"/></radialGradient>' +
+  '<pattern id="gempat" width="24" height="24" patternUnits="userSpaceOnUse">' +
+  GEMS.map(([x, y, c, dur, beg]) =>
+    `<g><circle cx="${x}" cy="${y}" r="2" fill="url(#gemgrad)" stroke="${c}" stroke-width=".5" stroke-opacity=".9"/>` +
+    `<circle cx="${x - 0.6}" cy="${y - 0.6}" r=".55" fill="#fff"/>` +
+    (dur ? `<animate attributeName="opacity" values=".45;1;.45" dur="${dur}s" begin="${beg}s" repeatCount="indefinite"/>` : '') + '</g>').join('') +
+  '</pattern>';
+const glitPatterns = {};
+function canvasGlitter(ctx, mode) {
+  if (!glitPatterns[mode]) {
+    const size = mode === 'gems' ? 24 : 42;
+    const t = document.createElement('canvas'); t.width = size; t.height = size;
     const c = t.getContext('2d');
-    SPARKLES.forEach(([x, y, s, col]) => { c.fillStyle = col; c.globalAlpha = 1; c.fill(new Path2D(starPath(x, y, s))); });
-    DOTS.forEach(([x, y, r, col]) => { c.fillStyle = col; c.globalAlpha = 0.85; c.beginPath(); c.arc(x, y, r, 0, 7); c.fill(); });
-    glitPattern = t;
+    if (mode === 'gems') {
+      GEMS.forEach(([x, y, col]) => {
+        const g = c.createRadialGradient(x - 0.5, y - 0.6, 0, x, y, 2.2);
+        g.addColorStop(0, 'rgba(255,255,255,1)'); g.addColorStop(0.45, 'rgba(255,255,255,.55)'); g.addColorStop(1, 'rgba(255,255,255,.12)');
+        c.fillStyle = g; c.beginPath(); c.arc(x, y, 2, 0, 7); c.fill();
+        c.strokeStyle = col; c.lineWidth = 0.5; c.stroke();
+        c.fillStyle = '#fff'; c.beginPath(); c.arc(x - 0.6, y - 0.6, 0.55, 0, 7); c.fill();
+      });
+    } else {
+      SPARKLES.forEach(([x, y, s, col]) => { c.fillStyle = col; c.globalAlpha = 1; c.fill(new Path2D(starPath(x, y, s))); });
+      DOTS.forEach(([x, y, r, col]) => { c.fillStyle = col; c.globalAlpha = 0.85; c.beginPath(); c.arc(x, y, r, 0, 7); c.fill(); });
+    }
+    glitPatterns[mode] = t;
   }
-  return ctx.createPattern(glitPattern, 'repeat');
+  return ctx.createPattern(glitPatterns[mode], 'repeat');
 }
 
 function numOf(k) { return pic.palette.indexOf(pic.items[k].c) + 1; }
@@ -326,7 +353,7 @@ function openPicture(p) {
 /* ---------- Bild anzeigen ---------- */
 function renderPicture() {
   const out = [], clips = new Set(pic.items.filter(it => it.clip != null).map(it => it.clip));
-  out.push('<defs>', GLITTER_SVG);
+  out.push('<defs>', GLITTER_SVG, GEM_SVG);
   clips.forEach(k => out.push(`<clipPath id="cp${k}"><path d="${pic.items[k].d}"${pic.items[k].fr ? ` clip-rule="${pic.items[k].fr}"` : ''}/></clipPath>`));
   out.push('</defs>');
   pic.items.forEach((it, k) => {
@@ -460,7 +487,7 @@ function renderToCanvas(scale) {
     fill: (it, k) => { ctx.fillStyle = it.t === 'f' ? it.c : (filled.has(k) ? it.c : '#fff'); },
     over: (it, k, p) => {
       if (!glitter || it.t !== 'r' || !filled.has(k)) return;
-      ctx.save(); ctx.fillStyle = canvasGlitter(ctx); ctx.fill(p, it.fr || 'nonzero'); ctx.restore();
+      ctx.save(); ctx.fillStyle = canvasGlitter(ctx, glitter); ctx.fill(p, it.fr || 'nonzero'); ctx.restore();
     },
     stroke: it => { ctx.lineWidth = it.t === 'f' ? 1.5 : 2; return !(it.t === 'f' && it.ns); }
   });
@@ -625,10 +652,19 @@ $('hint').onclick = () => {
   toast(hint ? 'Hilfe an: passende Felder leuchten 💡' : 'Hilfe aus');
 };
 $('hint').setAttribute('aria-pressed', hint);
-function applyGlitter() { svg.classList.toggle('noglit', !glitter); $('glit').setAttribute('aria-pressed', glitter); }
+// Knopf wechselt: Sterne-Glitzer ✨ → Glitzersteinchen 💎 → aus
+function applyGlitter() {
+  svg.classList.toggle('noglit', !glitter);
+  svg.classList.toggle('gems', glitter === 'gems');
+  const b = $('glit');
+  b.textContent = glitter === 'gems' ? '💎' : '✨';
+  b.setAttribute('aria-pressed', !!glitter);
+  b.setAttribute('aria-label', glitter === 'gems' ? 'Glitzersteinchen' : glitter ? 'Sterne-Glitzer' : 'Glitzer aus');
+}
 $('glit').onclick = () => {
-  glitter = !glitter; LS.set('mnz-glit', glitter ? '1' : '0'); applyGlitter();
-  toast(glitter ? 'Glitzer an ✨' : 'Glitzer aus');
+  glitter = glitter === 'stars' ? 'gems' : glitter === 'gems' ? '' : 'stars';
+  LS.set('mnz-glit', glitter || '0'); applyGlitter();
+  toast(glitter === 'stars' ? 'Sterne-Glitzer ✨' : glitter === 'gems' ? 'Glitzersteinchen 💎' : 'Glitzer aus');
 };
 applyGlitter();
 

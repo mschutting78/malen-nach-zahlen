@@ -213,9 +213,8 @@ function computeLabels(items, minD = 5.5) {
 /* ---------- Bild erzeugen ---------- */
 let level = LEVELS[LS.get('mnz-level')] ? LS.get('mnz-level') : 'mittel';
 
-function newPicture(cat, avoidTitle) {
-  const seed = (Math.random() * 2 ** 31) | 0;
-  const g = generatePicture(cat, seed, avoidTitle, level);
+function newPicture(cat, avoidTitle, seed = (Math.random() * 2 ** 31) | 0, genIdx = null) {
+  const g = generatePicture(cat, seed, avoidTitle, level, genIdx);
   const items = level === 'leicht' ? g.items : addShading(g.items, level, seed);
   const { labels, tiny } = computeLabels(items, { leicht: 5.5, mittel: 5.5, profi: 4.5, meister: 4 }[level]);
   const palette = [];
@@ -346,6 +345,7 @@ function show(name, push = true) {
 window.addEventListener('popstate', e => {
   const s = e.state?.screen || 'home';
   if (s === 'paint' && !pic) return show('home', false);
+  if (s === 'pick' && !pickCat) return show('home', false);
   $('done').hidden = true;
   show(s, false);
 });
@@ -358,7 +358,7 @@ function renderHome() {
       const b = document.createElement('button');
       b.className = 'cat'; b.style.background = c.color;
       b.innerHTML = `<span class="e">${c.emoji}</span>${c.name}`;
-      b.onclick = () => startNew(key);
+      b.onclick = () => openPick(key);
       box.appendChild(b);
     });
     const b = document.createElement('button');
@@ -386,6 +386,61 @@ function renderHome() {
 function progressPct(p) {
   const total = p.items.filter(it => it.t === 'r').length - p.pre;
   return total > 0 ? Math.round((p.filled.length - p.pre) / total * 100) : 100;
+}
+
+/* ---------- Bildauswahl: ca. 20 Bilder je Kategorie zum Durchscrollen ---------- */
+const PICK_COUNT = 20;
+let pickCat = null, pickObs = null;
+function pickBase(cat) {
+  let b = +LS.get('mnz-pick-' + cat);
+  if (!b) { b = ((Math.random() * 2 ** 30) | 0) + 1; LS.set('mnz-pick-' + cat, String(b)); }
+  return b;
+}
+// Bild i: Motive der Reihe nach (so kommt jedes Tier/Motiv vor), Farben/Pose per Startwert
+const pickSeed = (cat, i) => (pickBase(cat) + i * 104729) % 2 ** 31;
+function openPick(cat) {
+  pickCat = cat;
+  const c = CATEGORIES[cat];
+  $('pkTitle').textContent = `${c.emoji} ${c.name}`;
+  renderPick();
+  show('pick');
+}
+function renderPick() {
+  const cat = pickCat, grid = $('pgrid');
+  grid.innerHTML = ''; grid.scrollTop = 0;
+  if (pickObs) pickObs.disconnect();
+  // Vorschaubilder erst zeichnen, wenn sie ins Bild scrollen (schont das Handy)
+  pickObs = new IntersectionObserver(es => es.forEach(e => {
+    if (!e.isIntersecting) return;
+    pickObs.unobserve(e.target); drawPickThumb(e.target);
+  }), { root: grid, rootMargin: '300px' });
+  for (let i = 0; i < PICK_COUNT; i++) {
+    const t = document.createElement('button');
+    t.className = 'tile pick'; t.dataset.i = i;
+    t.innerHTML = `<canvas width="200" height="250"></canvas><div class="meta"><span>…</span></div>`;
+    t.onclick = () => {
+      pic = newPicture(cat, null, pickSeed(cat, i), i);
+      openPicture(pic);
+    };
+    grid.appendChild(t); pickObs.observe(t);
+  }
+  const more = document.createElement('button');
+  more.className = 'btn more'; more.textContent = '🔄 Andere Bilder';
+  more.onclick = () => { LS.set('mnz-pick-' + cat, String(((Math.random() * 2 ** 30) | 0) + 1)); renderPick(); };
+  grid.appendChild(more);
+}
+function drawPickThumb(t) {
+  const i = +t.dataset.i, g = generatePicture(pickCat, pickSeed(pickCat, i), null, level, i);
+  const cv = t.querySelector('canvas'), ctx = cv.getContext('2d');
+  ctx.scale(0.5, 0.5);
+  ctx.fillStyle = '#fff'; ctx.fillRect(0, 0, W, H);
+  ctx.lineJoin = 'round'; ctx.lineCap = 'round'; ctx.strokeStyle = '#3d3d3d';
+  drawItems(ctx, g.items, {
+    line: it => { ctx.lineWidth = it.w; },
+    fill: it => { ctx.fillStyle = it.c; },
+    stroke: it => { ctx.lineWidth = 2; return !(it.t === 'f' && it.ns); }
+  });
+  t.querySelector('.meta span').textContent = g.title;
 }
 
 function startNew(cat, avoidTitle) {
@@ -704,6 +759,7 @@ svg.addEventListener('pointercancel', endPtr);
 /* ---------- Kopfzeile ---------- */
 $('back').onclick = () => { save(); history.length > 1 && history.state?.screen === 'paint' ? history.back() : show('home'); };
 $('gBack').onclick = () => show('home');
+$('pkBack').onclick = () => history.state?.screen === 'pick' && history.length > 1 ? history.back() : show('home');
 $('toGallery').onclick = () => show('gallery');
 $('share').onclick = () => sharePicture();
 $('newPic').onclick = () => { save(); startNew(pic.surprise ? null : pic.cat, pic.title); };

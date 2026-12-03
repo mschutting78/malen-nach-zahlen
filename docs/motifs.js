@@ -937,16 +937,18 @@ const LEVELS = {
   meister: { name: 'Meister', emoji: '🎨' }
 };
 
-function generatePicture(cat, seed, avoidTitle, level = 'leicht') {
+// genIdx (optional): bestimmtes Motiv der Kategorie statt Zufall – für die Bildauswahl
+function generatePicture(cat, seed, avoidTitle, level = 'leicht', genIdx = null) {
   const gens = CATEGORIES[cat].gens;
   let S;
   for (let attempt = 0; attempt < 6; attempt++) {
     S = new Scene(seed + attempt * 7919);
     S.level = level;
-    let g = gens[Math.floor(S.rng() * gens.length)];
+    const r = S.rng();
+    let g = gens[genIdx != null ? genIdx % gens.length : Math.floor(r * gens.length)];
     if (Array.isArray(g)) g = g[Math.floor(S.rng() * g.length)];
     g(S);
-    if (gens.length === 1 || S.title !== avoidTitle) break;
+    if (gens.length === 1 || genIdx != null || S.title !== avoidTitle) break;
   }
   return { title: S.title, items: S.items };
 }

@@ -43,6 +43,7 @@ function drawItems(ctx, items, style) {
     if (it.t === 'l') { style.line(it); ctx.stroke(p); return; }
     if (it.clip != null) { ctx.save(); ctx.clip(new Path2D(items[it.clip].d), items[it.clip].fr || 'nonzero'); }
     style.fill(it, k); ctx.fill(p, it.fr || 'nonzero');
+    if (style.over) style.over(it, k, p);
     if (style.stroke(it)) ctx.stroke(p);
     if (it.clip != null) ctx.restore();
   });
@@ -79,7 +80,7 @@ function addShading(items, level, seed) {
   }
   const minShade = level === 'mittel' ? 5000 : level === 'profi' ? 2200 : 1500;
   const minLight = level === 'profi' ? 7000 : Infinity;
-  const minMosaic = level === 'meister' ? 4000 : Infinity;
+  const minMosaic = level === 'meister' ? 2500 : Infinity;
   const out = [];
   items.forEach((it, k) => {
     const idx = out.length;
@@ -115,7 +116,7 @@ function addShading(items, level, seed) {
 
 // Mosaik (Stufe Meister): Fläche in rechteckige Kacheln zerlegen, Farbton von hell (links oben) nach dunkel (rechts unten)
 function mosaic(s, w, h, base, tone, rnd) {
-  const n = Math.max(4, Math.min(36, Math.round(s.n / 1300)));
+  const n = Math.max(4, Math.min(90, Math.round(s.n / 600)));
   const cols = Math.max(1, Math.round(Math.sqrt(n * w / Math.max(h, 1))));
   const rows = Math.max(1, Math.round(n / cols));
   // Rechteck-Kacheln: gleich hohe Reihen, jede Reihe mit leicht unterschiedlich breiten Kacheln
@@ -189,7 +190,31 @@ function newPicture(cat, avoidTitle) {
 
 /* ---------- Zustand ---------- */
 let pic = null, filled = new Set(), sel = 1, hint = LS.get('mnz-hint') === '1';
-let regionEls = [], labelEls = {};
+let regionEls = [], glitEls = [], labelEls = {}, glitter = LS.get('mnz-glit') !== '0';
+
+/* ---------- Glitzer ---------- */
+// Funkelnde Sterne als Muster über ausgemalten Feldern (weiß und gold, damit es auf hellen und dunklen Farben sichtbar ist)
+const SPARKLES = [
+  [7, 7, 5, '#ffffff', 1.7, 0], [27, 9, 3.5, '#ffe36b', 2.3, 0.6], [17, 20, 4, '#ffffff', 2.0, 1.1],
+  [33, 28, 5, '#fff3b0', 2.6, 0.3], [9, 31, 3.5, '#ffe36b', 1.9, 1.4], [24, 36, 2.5, '#ffffff', 1.5, 0.9]
+];
+const DOTS = [[15, 4, 1.1], [36, 17, 1.3], [4, 19, 1], [28, 22, 0.9], [19, 33, 1.2], [38, 38, 1]];
+const starPath = (x, y, s) => `M${x} ${y - s}L${x + s * 0.25} ${y - s * 0.25}L${x + s} ${y}L${x + s * 0.25} ${y + s * 0.25}L${x} ${y + s}L${x - s * 0.25} ${y + s * 0.25}L${x - s} ${y}L${x - s * 0.25} ${y - s * 0.25}Z`;
+const GLITTER_SVG = '<pattern id="glit" width="42" height="42" patternUnits="userSpaceOnUse">' +
+  SPARKLES.map(([x, y, s, c, dur, beg]) =>
+    `<path d="${starPath(x, y, s)}" fill="${c}"><animate attributeName="opacity" values="0;1;0" dur="${dur}s" begin="${beg}s" repeatCount="indefinite"/></path>`).join('') +
+  DOTS.map(([x, y, r]) => `<circle cx="${x}" cy="${y}" r="${r}" fill="#ffffff" opacity=".75"/>`).join('') + '</pattern>';
+let glitPattern = null;
+function canvasGlitter(ctx) {
+  if (!glitPattern) {
+    const t = document.createElement('canvas'); t.width = 42; t.height = 42;
+    const c = t.getContext('2d');
+    SPARKLES.forEach(([x, y, s, col]) => { c.fillStyle = col; c.globalAlpha = 0.9; c.fill(new Path2D(starPath(x, y, s))); });
+    DOTS.forEach(([x, y, r]) => { c.fillStyle = '#fff'; c.globalAlpha = 0.75; c.beginPath(); c.arc(x, y, r, 0, 7); c.fill(); });
+    glitPattern = t;
+  }
+  return ctx.createPattern(glitPattern, 'repeat');
+}
 
 function numOf(k) { return pic.palette.indexOf(pic.items[k].c) + 1; }
 function regionsOf(n) { return pic.items.map((it, k) => k).filter(k => pic.items[k].t === 'r' && numOf(k) === n); }
@@ -294,14 +319,12 @@ function openPicture(p) {
 /* ---------- Bild anzeigen ---------- */
 function renderPicture() {
   const out = [], clips = new Set(pic.items.filter(it => it.clip != null).map(it => it.clip));
-  if (clips.size) {
-    out.push('<defs>');
-    clips.forEach(k => out.push(`<clipPath id="cp${k}"><path d="${pic.items[k].d}"${pic.items[k].fr ? ` clip-rule="${pic.items[k].fr}"` : ''}/></clipPath>`));
-    out.push('</defs>');
-  }
+  out.push('<defs>', GLITTER_SVG);
+  clips.forEach(k => out.push(`<clipPath id="cp${k}"><path d="${pic.items[k].d}"${pic.items[k].fr ? ` clip-rule="${pic.items[k].fr}"` : ''}/></clipPath>`));
+  out.push('</defs>');
   pic.items.forEach((it, k) => {
     const fr = (it.fr ? ` fill-rule="${it.fr}"` : '') + (it.clip != null ? ` clip-path="url(#cp${it.clip})"` : '');
-    if (it.t === 'r') out.push(`<path class="r" data-i="${k}" d="${it.d}"${fr}/>`);
+    if (it.t === 'r') out.push(`<path class="r" data-i="${k}" d="${it.d}"${fr}/><path class="g" data-g="${k}" d="${it.d}"${fr}/>`);
     else if (it.t === 'f') out.push(`<path class="f${it.ns ? ' ns' : ''}" d="${it.d}"${fr} style="fill:${it.c}"/>`);
     else out.push(`<path class="l" d="${it.d}" stroke-width="${it.w}"/>`);
   });
@@ -309,8 +332,9 @@ function renderPicture() {
     out.push(`<text data-i="${k}" x="${x}" y="${y}" font-size="${fs}">${numOf(+k)}</text>`);
   }
   world.innerHTML = out.join('');
-  regionEls = [];
+  regionEls = []; glitEls = [];
   world.querySelectorAll('.r').forEach(el => { regionEls[+el.dataset.i] = el; });
+  world.querySelectorAll('.g').forEach(el => { glitEls[+el.dataset.g] = el; });
   labelEls = {};
   world.querySelectorAll('text').forEach(el => { labelEls[el.dataset.i] = el; });
   filled.forEach(k => paintRegion(k, false));
@@ -319,6 +343,7 @@ function renderPicture() {
 function paintRegion(k, anim = true) {
   const el = regionEls[k]; if (!el) return;
   el.style.fill = pic.items[k].c;
+  glitEls[k]?.classList.add('on');
   labelEls[k]?.classList.add('hide');
   if (anim && el.animate) el.animate([{ opacity: 0.4 }, { opacity: 1 }], { duration: 250 });
 }
@@ -426,6 +451,10 @@ function renderToCanvas(scale) {
   drawItems(ctx, pic.items, {
     line: it => { ctx.lineWidth = it.w; },
     fill: (it, k) => { ctx.fillStyle = it.t === 'f' ? it.c : (filled.has(k) ? it.c : '#fff'); },
+    over: (it, k, p) => {
+      if (!glitter || it.t !== 'r' || !filled.has(k)) return;
+      ctx.save(); ctx.fillStyle = canvasGlitter(ctx); ctx.fill(p, it.fr || 'nonzero'); ctx.restore();
+    },
     stroke: it => { ctx.lineWidth = it.t === 'f' ? 1.5 : 2; return !(it.t === 'f' && it.ns); }
   });
   return cv;
@@ -589,6 +618,12 @@ $('hint').onclick = () => {
   toast(hint ? 'Hilfe an: passende Felder leuchten 💡' : 'Hilfe aus');
 };
 $('hint').setAttribute('aria-pressed', hint);
+function applyGlitter() { svg.classList.toggle('noglit', !glitter); $('glit').setAttribute('aria-pressed', glitter); }
+$('glit').onclick = () => {
+  glitter = !glitter; LS.set('mnz-glit', glitter ? '1' : '0'); applyGlitter();
+  toast(glitter ? 'Glitzer an ✨' : 'Glitzer aus');
+};
+applyGlitter();
 
 let toastTimer;
 function toast(msg) {

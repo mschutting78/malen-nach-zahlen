@@ -78,9 +78,12 @@ function addShading(items, level, seed) {
     if (!s) st.set(id, s = { n: 0, x0: x, x1: x, y0: y, y1: y });
     s.n++; if (x < s.x0) s.x0 = x; if (x > s.x1) s.x1 = x; if (y < s.y0) s.y0 = y; if (y > s.y1) s.y1 = y;
   }
-  const minShade = level === 'mittel' ? 3500 : level === 'profi' ? 1600 : 1100;
-  const minLight = level === 'profi' ? 5000 : Infinity;
-  const minMosaic = level === 'meister' ? 1800 : Infinity;
+  const minShade = level === 'mittel' ? 1300 : level === 'profi' ? 650 : 600;
+  const minLight = level === 'profi' ? 3000 : Infinity;
+  const minMosaic = level === 'meister' ? 1200 : Infinity;
+  // Farbverlauf: große Flächen werden in Streifen von hell (oben) nach dunkel (unten) geteilt
+  const bandCount = n => level === 'mittel' ? (n >= 14000 ? 4 : n >= 2600 ? 3 : 0)
+    : level === 'profi' ? (n >= 16000 ? 5 : n >= 5500 ? 4 : n >= 1500 ? 3 : 0) : 0;
   const out = [];
   items.forEach((it, k) => {
     const idx = out.length;
@@ -90,6 +93,12 @@ function addShading(items, level, seed) {
     const w = s.x1 - s.x0, h = s.y1 - s.y0;
     if (s.n >= minMosaic) {
       mosaic(s, w, h, it.c, tone, rnd).forEach(([poly, c]) => out.push({ t: 'r', d: G.d(G.poly(poly)), c, clip: idx }));
+      out.push({ t: 'l', d: it.d, w: 2 });
+      return;
+    }
+    const nb = h >= 36 ? bandCount(s.n) : 0;
+    if (nb) {
+      gradientBands(s, w, h, it.c, nb, rnd).forEach(([d, c]) => { if (c !== it.c) out.push({ t: 'r', d, c, clip: idx }); });
       out.push({ t: 'l', d: it.d, w: 2 });
       return;
     }
@@ -114,9 +123,43 @@ function addShading(items, level, seed) {
   return out;
 }
 
+// Tonleiter einer Farbe: [heller2, hell, Grundfarbe, dunkel, dunkler2] (nur vorhandene, ohne Doppelte)
+function toneLadder(base) {
+  const t = TONES[base] || [], up = t[1], dn = t[0];
+  const up2 = up && TONES[up] && TONES[up][1], dn2 = dn && TONES[dn] && TONES[dn][0];
+  return { up: [up2, up].filter(c => c && c !== base), dn: [dn, dn2].filter(c => c && c !== base) };
+}
+// Verlauf: n leicht gewellte, schräge Streifen; Farben von hell nach dunkel
+function gradientBands(s, w, h, base, n, rnd) {
+  const { up, dn } = toneLadder(base);
+  // Farbfolge: Grundfarbe in der Mitte, oben hell, unten dunkel
+  let cols;
+  if (n === 3) cols = [up[up.length - 1] || base, base, dn[0] || base];
+  else if (n === 4) cols = up.length ? [up[up.length - 1], base, dn[0] || base, dn[1] || dn[0] || base] : [base, base, dn[0] || base, dn[1] || base];
+  else cols = [up[0] || up[1] || base, up[1] || base, base, dn[0] || base, dn[1] || dn[0] || base];
+  // Doppelte direkt nacheinander zusammenlegen
+  const merged = [];
+  cols.forEach(c => { if (merged.length && merged[merged.length - 1].c === c) merged[merged.length - 1].k++; else merged.push({ c, k: 1 }); });
+  const tilt = (rnd() - 0.5) * 0.35, amp = Math.min(7, h / n * 0.18), ph = rnd() * 6, cx = (s.x0 + s.x1) / 2;
+  const X0 = s.x0 - 12, X1 = s.x1 + 12, step = Math.max(18, (X1 - X0) / 10);
+  const edge = (y) => { const pts = []; for (let x = X0; x <= X1 + 0.1; x += step) pts.push([x, y + tilt * (x - cx) + Math.sin(x / 23 + ph) * amp]); return pts; };
+  const res = []; let done = 0;
+  merged.forEach(({ c, k }, i) => {
+    const ya = s.y0 + h * done / n, yb = s.y0 + h * (done + k) / n; done += k;
+    const top = i === 0 ? [[X0, s.y0 - 40 - Math.abs(tilt) * w], [X1, s.y0 - 40 - Math.abs(tilt) * w]] : edge(ya);
+    const bot = i === merged.length - 1 ? [[X1, s.y1 + 40 + Math.abs(tilt) * w], [X0, s.y1 + 40 + Math.abs(tilt) * w]] : edge(yb).reverse();
+    const segs = i === 0 ? [['M', ...top[0]], ['L', ...top[1]]] : G.smooth(top, false);
+    if (i === merged.length - 1) segs.push(['L', ...bot[0]], ['L', ...bot[1]]);
+    else { const b = G.smooth(bot, false); b[0][0] = 'L'; segs.push(...b); }
+    segs.push(['Z']);
+    res.push([G.d(segs), c]);
+  });
+  return res;
+}
+
 // Mosaik (Stufe Meister): Fläche in rechteckige Kacheln zerlegen, Farbton von hell (links oben) nach dunkel (rechts unten)
 function mosaic(s, w, h, base, tone, rnd) {
-  const n = Math.max(4, Math.min(90, Math.round(s.n / 600)));
+  const n = Math.max(4, Math.min(90, Math.round(s.n / 380)));
   const cols = Math.max(1, Math.round(Math.sqrt(n * w / Math.max(h, 1))));
   const rows = Math.max(1, Math.round(n / cols));
   // Rechteck-Kacheln: gleich hohe Reihen, jede Reihe mit leicht unterschiedlich breiten Kacheln
@@ -219,14 +262,33 @@ const GEMS = [];
     GEMS.push([col * 6 + (row % 2 ? 3 : 0) + 1.5, row * 6 + 1.5, tints[(row * 4 + col) % tints.length],
       r() < 0.45 ? +(0.9 + r() * 1.4).toFixed(2) : 0, +(r() * 1.5).toFixed(2)]);
 }
-const GEM_SVG = '<radialGradient id="gemgrad" cx="38%" cy="35%" r="70%"><stop offset="0" stop-color="#fff" stop-opacity="1"/>' +
-  '<stop offset=".45" stop-color="#fff" stop-opacity=".55"/><stop offset="1" stop-color="#fff" stop-opacity=".12"/></radialGradient>' +
+// Steinchen lassen die Feldfarbe kräftig durchscheinen: kleiner weißer Lichtpunkt, dunkler Rand für Tiefe
+const GEM_SVG = '<radialGradient id="gemgrad" cx="38%" cy="35%" r="70%"><stop offset="0" stop-color="#fff" stop-opacity=".85"/>' +
+  '<stop offset=".3" stop-color="#fff" stop-opacity=".1"/><stop offset=".7" stop-color="#000" stop-opacity=".05"/>' +
+  '<stop offset="1" stop-color="#000" stop-opacity=".38"/></radialGradient>' +
   '<pattern id="gempat" width="24" height="24" patternUnits="userSpaceOnUse">' +
   GEMS.map(([x, y, c, dur, beg]) =>
-    `<g><circle cx="${x}" cy="${y}" r="2" fill="url(#gemgrad)" stroke="${c}" stroke-width=".5" stroke-opacity=".9"/>` +
+    `<g><circle cx="${x}" cy="${y}" r="2" fill="url(#gemgrad)" stroke="${c}" stroke-width=".45" stroke-opacity=".7"/>` +
     `<circle cx="${x - 0.6}" cy="${y - 0.6}" r=".55" fill="#fff"/>` +
     (dur ? `<animate attributeName="opacity" values=".45;1;.45" dur="${dur}s" begin="${beg}s" repeatCount="indefinite"/>` : '') + '</g>').join('') +
   '</pattern>';
+// Bei Glitzersteinchen leuchten die Farben kräftiger (mehr Sättigung, Pastell wird satt; Weiß/Grau bleiben)
+const vividCache = {};
+function vivid(hex) {
+  if (vividCache[hex]) return vividCache[hex];
+  const n = parseInt(hex.slice(1), 16), R = (n >> 16 & 255) / 255, Gr = (n >> 8 & 255) / 255, B = (n & 255) / 255;
+  const mx = Math.max(R, Gr, B), mn = Math.min(R, Gr, B), d = mx - mn;
+  if (d < 0.05) return (vividCache[hex] = hex);
+  let l = (mx + mn) / 2, sat = l > 0.5 ? d / (2 - mx - mn) : d / (mx + mn);
+  let h = mx === R ? (Gr - B) / d + (Gr < B ? 6 : 0) : mx === Gr ? (B - R) / d + 2 : (R - Gr) / d + 4; h /= 6;
+  sat = Math.min(1, sat * 1.4 + 0.25); l = l > 0.6 ? 0.6 + (l - 0.6) * 0.45 : l * 0.95;
+  const q = l < 0.5 ? l * (1 + sat) : l + sat - l * sat, p = 2 * l - q;
+  const ch = t => { t = (t + 1) % 1;
+    const v = t < 1 / 6 ? p + (q - p) * 6 * t : t < 0.5 ? q : t < 2 / 3 ? p + (q - p) * (2 / 3 - t) * 6 : p;
+    return Math.round(v * 255).toString(16).padStart(2, '0'); };
+  return (vividCache[hex] = '#' + ch(h + 1 / 3) + ch(h) + ch(h - 1 / 3));
+}
+const fillOf = c => glitter === 'gems' ? vivid(c) : c;
 const glitPatterns = {};
 function canvasGlitter(ctx, mode) {
   if (!glitPatterns[mode]) {
@@ -236,9 +298,9 @@ function canvasGlitter(ctx, mode) {
     if (mode === 'gems') {
       GEMS.forEach(([x, y, col]) => {
         const g = c.createRadialGradient(x - 0.5, y - 0.6, 0, x, y, 2.2);
-        g.addColorStop(0, 'rgba(255,255,255,1)'); g.addColorStop(0.45, 'rgba(255,255,255,.55)'); g.addColorStop(1, 'rgba(255,255,255,.12)');
+        g.addColorStop(0, 'rgba(255,255,255,.85)'); g.addColorStop(0.3, 'rgba(255,255,255,.1)'); g.addColorStop(0.7, 'rgba(0,0,0,.05)'); g.addColorStop(1, 'rgba(0,0,0,.38)');
         c.fillStyle = g; c.beginPath(); c.arc(x, y, 2, 0, 7); c.fill();
-        c.strokeStyle = col; c.lineWidth = 0.5; c.stroke();
+        c.strokeStyle = col; c.globalAlpha = 0.7; c.lineWidth = 0.45; c.stroke(); c.globalAlpha = 1;
         c.fillStyle = '#fff'; c.beginPath(); c.arc(x - 0.6, y - 0.6, 0.55, 0, 7); c.fill();
       });
     } else {
@@ -376,7 +438,7 @@ function renderPicture() {
 
 function paintRegion(k, anim = true) {
   const el = regionEls[k]; if (!el) return;
-  el.style.fill = pic.items[k].c;
+  el.style.fill = fillOf(pic.items[k].c);
   glitEls[k]?.classList.add('on');
   labelEls[k]?.classList.add('hide');
   if (anim && el.animate) el.animate([{ opacity: 0.4 }, { opacity: 1 }], { duration: 250 });
@@ -484,7 +546,7 @@ function renderToCanvas(scale) {
   ctx.lineJoin = 'round'; ctx.lineCap = 'round'; ctx.strokeStyle = '#3d3d3d';
   drawItems(ctx, pic.items, {
     line: it => { ctx.lineWidth = it.w; },
-    fill: (it, k) => { ctx.fillStyle = it.t === 'f' ? it.c : (filled.has(k) ? it.c : '#fff'); },
+    fill: (it, k) => { ctx.fillStyle = it.t === 'f' ? it.c : (filled.has(k) ? fillOf(it.c) : '#fff'); },
     over: (it, k, p) => {
       if (!glitter || it.t !== 'r' || !filled.has(k)) return;
       ctx.save(); ctx.fillStyle = canvasGlitter(ctx, glitter); ctx.fill(p, it.fr || 'nonzero'); ctx.restore();
@@ -659,6 +721,7 @@ function applyGlitter() {
   const b = $('glit');
   b.textContent = glitter === 'gems' ? '💎' : '✨';
   b.setAttribute('aria-pressed', !!glitter);
+  if (pic) filled.forEach(k => { if (regionEls[k]) regionEls[k].style.fill = fillOf(pic.items[k].c); });
   b.setAttribute('aria-label', glitter === 'gems' ? 'Glitzersteinchen' : glitter ? 'Sterne-Glitzer' : 'Glitzer aus');
 }
 $('glit').onclick = () => {

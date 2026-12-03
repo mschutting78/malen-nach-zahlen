@@ -78,9 +78,9 @@ function addShading(items, level, seed) {
     if (!s) st.set(id, s = { n: 0, x0: x, x1: x, y0: y, y1: y });
     s.n++; if (x < s.x0) s.x0 = x; if (x > s.x1) s.x1 = x; if (y < s.y0) s.y0 = y; if (y > s.y1) s.y1 = y;
   }
-  const minShade = level === 'mittel' ? 5000 : level === 'profi' ? 2200 : 1500;
-  const minLight = level === 'profi' ? 7000 : Infinity;
-  const minMosaic = level === 'meister' ? 2500 : Infinity;
+  const minShade = level === 'mittel' ? 3500 : level === 'profi' ? 1600 : 1100;
+  const minLight = level === 'profi' ? 5000 : Infinity;
+  const minMosaic = level === 'meister' ? 1800 : Infinity;
   const out = [];
   items.forEach((it, k) => {
     const idx = out.length;
@@ -194,23 +194,30 @@ let regionEls = [], glitEls = [], labelEls = {}, glitter = LS.get('mnz-glit') !=
 
 /* ---------- Glitzer ---------- */
 // Funkelnde Sterne als Muster über ausgemalten Feldern (weiß und gold, damit es auf hellen und dunklen Farben sichtbar ist)
-const SPARKLES = [
-  [7, 7, 5, '#ffffff', 1.7, 0], [27, 9, 3.5, '#ffe36b', 2.3, 0.6], [17, 20, 4, '#ffffff', 2.0, 1.1],
-  [33, 28, 5, '#fff3b0', 2.6, 0.3], [9, 31, 3.5, '#ffe36b', 1.9, 1.4], [24, 36, 2.5, '#ffffff', 1.5, 0.9]
-];
-const DOTS = [[15, 4, 1.1], [36, 17, 1.3], [4, 19, 1], [28, 22, 0.9], [19, 33, 1.2], [38, 38, 1]];
+// Dichtes Muster: viele funkelnde Sterne (weiß, gold, rosa, türkis) + feiner Glitzerstaub
+const GLIT_COLS = ['#ffffff', '#ffffff', '#ffe36b', '#fff3b0', '#ffc2e8', '#c8fbff'];
+const SPARKLES = [], DOTS = [];
+{
+  const r = rng32(4242);
+  for (let i = 0; i < 12; i++) SPARKLES.push([+(r() * 42).toFixed(1), +(r() * 42).toFixed(1), +(2.5 + r() * 4.5).toFixed(1),
+    GLIT_COLS[i % GLIT_COLS.length], +(0.8 + r() * 1.1).toFixed(2), +(r() * 1.5).toFixed(2)]);
+  for (let i = 0; i < 26; i++) DOTS.push([+(r() * 42).toFixed(1), +(r() * 42).toFixed(1), +(0.5 + r() * 0.9).toFixed(2),
+    i % 3 === 0 ? '#ffe36b' : '#ffffff', +(0.6 + r() * 1.2).toFixed(2), +(r() * 1.2).toFixed(2)]);
+}
 const starPath = (x, y, s) => `M${x} ${y - s}L${x + s * 0.25} ${y - s * 0.25}L${x + s} ${y}L${x + s * 0.25} ${y + s * 0.25}L${x} ${y + s}L${x - s * 0.25} ${y + s * 0.25}L${x - s} ${y}L${x - s * 0.25} ${y - s * 0.25}Z`;
-const GLITTER_SVG = '<pattern id="glit" width="42" height="42" patternUnits="userSpaceOnUse">' +
+const GLITTER_SVG = '<pattern id="glitpat" width="42" height="42" patternUnits="userSpaceOnUse">' +
   SPARKLES.map(([x, y, s, c, dur, beg]) =>
     `<path d="${starPath(x, y, s)}" fill="${c}"><animate attributeName="opacity" values="0;1;0" dur="${dur}s" begin="${beg}s" repeatCount="indefinite"/></path>`).join('') +
-  DOTS.map(([x, y, r]) => `<circle cx="${x}" cy="${y}" r="${r}" fill="#ffffff" opacity=".75"/>`).join('') + '</pattern>';
+  DOTS.map(([x, y, r, c, dur, beg], i) => i % 2
+    ? `<circle cx="${x}" cy="${y}" r="${r}" fill="${c}" opacity=".85"/>`
+    : `<circle cx="${x}" cy="${y}" r="${r}" fill="${c}"><animate attributeName="opacity" values=".15;1;.15" dur="${dur}s" begin="${beg}s" repeatCount="indefinite"/></circle>`).join('') + '</pattern>';
 let glitPattern = null;
 function canvasGlitter(ctx) {
   if (!glitPattern) {
     const t = document.createElement('canvas'); t.width = 42; t.height = 42;
     const c = t.getContext('2d');
-    SPARKLES.forEach(([x, y, s, col]) => { c.fillStyle = col; c.globalAlpha = 0.9; c.fill(new Path2D(starPath(x, y, s))); });
-    DOTS.forEach(([x, y, r]) => { c.fillStyle = '#fff'; c.globalAlpha = 0.75; c.beginPath(); c.arc(x, y, r, 0, 7); c.fill(); });
+    SPARKLES.forEach(([x, y, s, col]) => { c.fillStyle = col; c.globalAlpha = 1; c.fill(new Path2D(starPath(x, y, s))); });
+    DOTS.forEach(([x, y, r, col]) => { c.fillStyle = col; c.globalAlpha = 0.85; c.beginPath(); c.arc(x, y, r, 0, 7); c.fill(); });
     glitPattern = t;
   }
   return ctx.createPattern(glitPattern, 'repeat');

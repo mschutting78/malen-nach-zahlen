@@ -918,5 +918,18 @@ function toast(msg) {
   history.replaceState({ screen: 'home' }, '', '#');
   show('home', false);
   const local = ['localhost', '127.0.0.1'].includes(location.hostname);
-  if ('serviceWorker' in navigator && !local) navigator.serviceWorker.register('sw.js').catch(() => { });
+  if ('serviceWorker' in navigator && !local) {
+    // Neue Version: sobald sie bereitsteht, App einmal automatisch neu laden
+    const hadController = !!navigator.serviceWorker.controller;
+    let reloaded = false;
+    navigator.serviceWorker.addEventListener('controllerchange', () => {
+      if (!hadController || reloaded) return;
+      reloaded = true;
+      Promise.resolve(save()).catch(() => { }).finally(() => location.reload()); // erst Fortschritt speichern
+    });
+    navigator.serviceWorker.register('sw.js').then(reg => {
+      // auch beim Zurückkehren in die App (aus dem Hintergrund) nach Updates schauen
+      document.addEventListener('visibilitychange', () => { if (!document.hidden) reg.update().catch(() => { }); });
+    }).catch(() => { });
+  }
 })();

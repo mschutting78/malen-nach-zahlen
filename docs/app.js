@@ -190,7 +190,7 @@ function mosaic(s, w, h, base, tone, rnd) {
   return cells;
 }
 
-function computeLabels(items, minD = 5.5) {
+function computeLabels(items, minD = 5.5, minFont = 8) {
   const own = rasterOwners(items), N = W * H;
   const dist = new Float32Array(N);
   for (let p = 0; p < N; p++) {
@@ -218,7 +218,7 @@ function computeLabels(items, minD = 5.5) {
     const b = best.get(k + 1);
     if (!b || b.d < minD) { tiny.push(k); return; }
     const x = b.p % W + 0.5, y = ((b.p / W) | 0) + 0.5;
-    labels[k] = [x, y, Math.round(Math.min(26, Math.max(8, b.d * 1.1)))];
+    labels[k] = [x, y, +Math.min(26, Math.max(minFont, b.d * 1.15)).toFixed(1)];
   });
   return { labels, tiny };
 }
@@ -467,7 +467,7 @@ $('photoIn').onchange = async e => {
     const r = await photoToPicture(file, level, msg => { $('busyMsg').textContent = msg; });
     $('busyMsg').textContent = 'Zahlen werden verteilt …';
     await new Promise(res => setTimeout(res, 0));
-    const { labels, tiny } = computeLabels(r.items, { leicht: 5.5, mittel: 4.5, profi: 4, meister: 3.6 }[level]);
+    const { labels, tiny } = computeLabels(r.items, { leicht: 4.5, mittel: 3.5, profi: 3, meister: 2.6 }[level], 4.5);
     const palette = [];
     r.items.forEach((it, k) => { if (!tiny.includes(k) && !palette.includes(it.c)) palette.push(it.c); });
     palette.sort((a, b) => colorKey(a) - colorKey(b));

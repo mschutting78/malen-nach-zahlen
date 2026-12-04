@@ -6,13 +6,13 @@
    4. Umrisse jeder Fläche nachziehen und leicht abrunden → SVG-Pfade wie bei den gezeichneten Bildern */
 
 const PHOTO_LEVELS = {
-  //          Farben   kleinste Fläche (Pixel im Arbeitsraster 200×250)
-  leicht:  { k: 8,  min: 260 },
-  mittel:  { k: 14, min: 110 },
-  profi:   { k: 20, min: 55 },
-  meister: { k: 28, min: 28 }
+  //          Farben   kleinste Fläche (Pixel im Arbeitsraster 300×375)   Glättungsdurchgänge
+  leicht:  { k: 10, min: 300, smooth: 2 },
+  mittel:  { k: 18, min: 110, smooth: 1 },
+  profi:   { k: 26, min: 50,  smooth: 1 },
+  meister: { k: 36, min: 22,  smooth: 1 }
 };
-const PW = 200, PH = 250, PS = 2; // Arbeitsraster, Skalierung auf das Bildformat 400×500
+const PW = 300, PH = 375, PS = 4 / 3; // Arbeitsraster, Skalierung auf das Bildformat 400×500
 
 // Eigene Kachel auf der Startseite (öffnet die Fotoauswahl statt der Bildauswahl)
 CATEGORIES.foto = { name: 'Eigenes Foto', emoji: '📷', color: '#5b8def', gens: [], photo: true };
@@ -50,7 +50,7 @@ async function photoToPicture(file, lvl, onStep = () => { }) {
   const ir = img.naturalWidth / img.naturalHeight, tr = PW / PH;
   let sw = img.naturalWidth, sh = img.naturalHeight, sx = 0, sy = 0;
   if (ir > tr) { sw = sh * tr; sx = (img.naturalWidth - sw) / 2; } else { sh = sw / tr; sy = (img.naturalHeight - sh) / 2; }
-  ctx.filter = 'blur(0.7px)';
+  ctx.filter = 'blur(0.45px)';
   ctx.drawImage(img, sx, sy, sw, sh, 0, 0, PW, PH);
   ctx.filter = 'none';
   const px = ctx.getImageData(0, 0, PW, PH).data, N = PW * PH;
@@ -99,7 +99,7 @@ async function photoToPicture(file, lvl, onStep = () => { }) {
   // 3a. glätten: Mehrheitsfilter 3×3 (zweimal)
   onStep('Felder werden eingeteilt …'); await tick();
   let a = asg;
-  for (let pass = 0; pass < 2; pass++) {
+  for (let pass = 0; pass < P.smooth; pass++) {
     const b = new Uint8Array(N), cnt = new Uint16Array(K);
     for (let y = 0; y < PH; y++) for (let x = 0; x < PW; x++) {
       const touched = [];

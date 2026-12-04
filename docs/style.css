@@ -65,14 +65,10 @@ button { font: inherit; color: inherit; border: 0; background: none; cursor: poi
 .progress { height: 8px; background: #f3e7d6; }
 #pbar { height: 100%; width: 0; background: linear-gradient(90deg, #6cc27a, #ffd93b); border-radius: 0 8px 8px 0; transition: width .3s; }
 
-#stage { flex: 1; position: relative; min-height: 0; padding: 8px; }
-#svg { width: 100%; height: 100%; display: block; touch-action: none; }
+#stage { flex: 1; position: relative; min-height: 0; padding: 8px; overflow: hidden; }
+#svg { width: 100%; height: 100%; display: block; touch-action: none; will-change: transform; transform-origin: 0 0; }
 #world path { stroke-linejoin: round; stroke-linecap: round; }
 #world .r { fill: #fff; stroke: #3d3d3d; stroke-width: 2; transition: fill .25s; }
-#world .g { fill: url(#glitpat); stroke: none; pointer-events: none; display: none; }
-#world .g.on { display: inline; }
-#svg.noglit #world .g { display: none; }
-#svg.gems #world .g { fill: url(#gempat); }
 #world .f { stroke: #3d3d3d; stroke-width: 1.5; pointer-events: none; }
 #world .f.ns { stroke: none; }
 #world .l { fill: none; stroke: #3d3d3d; pointer-events: none; }
@@ -150,9 +146,7 @@ button { font: inherit; color: inherit; border: 0; background: none; cursor: poi
 
 /* Farbverlauf: fertiges Feld mit fertigen Nachbarn – Linie weg, unscharfe Kopie lässt die Farben ineinanderlaufen */
 #world .r.m { stroke-width: 1.6; }
-#world .b { display: none; stroke: none; pointer-events: none; }
-#world .b.on { display: inline; filter: url(#blend); }
-#world .l.m { display: none; }
+#world .l.m { stroke-width: 1.2 !important; opacity: .55; }
 
 /* Eigenes Foto */
 #svg.thin #world .r { stroke-width: 1.1; }
@@ -160,3 +154,16 @@ button { font: inherit; color: inherit; border: 0; background: none; cursor: poi
 #busy .card { text-align: center; }
 .spin { display: inline-block; animation: spin 1.4s linear infinite; }
 @keyframes spin { to { transform: rotate(360deg); } }
+#world .blendwrap { pointer-events: none; }
+#world .bc { stroke: none; }
+#world .mk { fill: #000; stroke: #000; stroke-width: 2.2; }
+#world .mk.on { fill: #fff; stroke: none; }
+#world .mf { fill: #000; stroke: #000; stroke-width: 1.5; }
+#world .mf.ns { stroke: none; }
+#world .ml { fill: none; stroke: #000; }
+#world .ml.m { stroke-width: 1.4 !important; }
+#world .glitall { fill: url(#glitpat); pointer-events: none; }
+#svg.gems #world .glitall { fill: url(#gempat); }
+#svg.noglit #world .glitall { display: none; }
+#world .gk { fill: #000; stroke: #000; stroke-width: 2.2; }
+#world .gk.on { fill: #fff; stroke: none; }

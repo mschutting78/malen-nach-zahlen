@@ -40,7 +40,7 @@ const LS = {
 function drawItems(ctx, items, style) {
   items.forEach((it, k) => {
     const p = new Path2D(it.d);
-    if (it.t === 'l') { if (style.line(it) !== false) ctx.stroke(p); return; }
+    if (it.t === 'l') { if (style.line(it) !== false) ctx.stroke(p); ctx.globalAlpha = 1; return; }
     if (it.clip != null) { ctx.save(); ctx.clip(new Path2D(items[it.clip].d), items[it.clip].fr || 'nonzero'); }
     style.fill(it, k); ctx.fill(p, it.fr || 'nonzero');
     if (style.over) style.over(it, k, p);
@@ -78,12 +78,13 @@ function addShading(items, level, seed) {
     if (!s) st.set(id, s = { n: 0, x0: x, x1: x, y0: y, y1: y });
     s.n++; if (x < s.x0) s.x0 = x; if (x > s.x1) s.x1 = x; if (y < s.y0) s.y0 = y; if (y > s.y1) s.y1 = y;
   }
-  // Schwierigkeit: je höher die Stufe, desto kleinere Flächen bekommen Schatten, Licht und Verlaufsstreifen
+  // Schwierigkeit: Flächen ab „cell[0]“ Pixeln werden in viele kleine unregelmäßige Felder (ca. „cell[1]“ Pixel groß)
+  // in Hell-/Dunkeltönen zerlegt; kleinere Flächen bekommen Schatten und Licht. Meister: rechteckiges Mosaik.
   const L = {
-    leicht:  { shade: 2500, light: 6000, extra: Infinity, mosaic: Infinity, band: [4000, 60, 45, 6] },
-    mittel:  { shade: 500,  light: 1400, extra: 3000,     mosaic: Infinity, band: [900, 34, 22, 15] },
-    profi:   { shade: 300,  light: 650,  extra: 1600,     mosaic: Infinity, band: [500, 26, 15, 24] },
-    meister: { shade: 300,  light: Infinity, extra: Infinity, mosaic: 600, band: null }
+    leicht:  { shade: 600, light: 1500, extra: Infinity, mosaic: Infinity, band: null, cell: [1400, 650] },
+    mittel:  { shade: 350, light: 900,  extra: 2400,     mosaic: Infinity, band: null, cell: [800, 380] },
+    profi:   { shade: 250, light: 600,  extra: 1600,     mosaic: Infinity, band: null, cell: [500, 230] },
+    meister: { shade: 200, light: Infinity, extra: Infinity, mosaic: 300, band: null, cell: null }
   }[level] || {};
   const minShade = L.shade, minLight = L.light;
   // Große Figurenteile bekommen zusätzlich einen tieferen Schatten und einen zweiten Lichtpunkt
@@ -103,6 +104,14 @@ function addShading(items, level, seed) {
       mosaic(s, w, h, it.c, tone, rnd).forEach(([poly, c]) => out.push({ t: 'r', d: G.d(G.poly(poly)), c, clip: idx }));
       out.push({ t: 'l', d: it.d, w: 2, of: idx });
       return;
+    }
+    if (L.cell && s.n >= L.cell[0]) {
+      const cs = cellSplit(own, k + 1, s, w, h, it.c, L.cell[1], rnd);
+      if (cs.length >= 3) {
+        cs.forEach(([poly, c]) => out.push({ t: 'r', d: G.d(G.poly(poly)), c, clip: idx }));
+        out.push({ t: 'l', d: it.d, w: 2, of: idx });
+        return;
+      }
     }
     // Streifen-Verlauf nur für breite Hintergründe (Himmel, Meer, Wiese) – Figuren bekommen Schatten + Licht
     const nb = w > 250 ? bandCount(s.n, h) : 0;
@@ -174,9 +183,42 @@ function gradientBands(s, w, h, base, n, rnd) {
   return res;
 }
 
+// Fläche in viele kleine, unregelmäßige Felder zerlegen (Voronoi-Zellen um zufällig verschobene Rasterpunkte).
+// Farbton nach Lage: oben links hell, unten rechts dunkel, leicht gestreut → wirkt wie ein gemalter Farbverlauf.
+function cellSplit(own, id, s, w, h, base, tileArea, rnd) {
+  const sp = Math.sqrt(tileArea), pts = [];
+  for (let gy = s.y0 + sp * 0.5; gy < s.y1 + sp * 0.5; gy += sp) for (let gx = s.x0 + sp * 0.5; gx < s.x1 + sp * 0.5; gx += sp) {
+    const x = gx + (rnd() - 0.5) * sp * 0.7, y = gy + (rnd() - 0.5) * sp * 0.7;
+    const xi = Math.round(x), yi = Math.round(y);
+    if (xi >= 0 && yi >= 0 && xi < W && yi < H && own[yi * W + xi] === id) pts.push([x, y]);
+  }
+  if (pts.length < 3) return [];
+  const { up, dn } = toneLadder(base), ladder = [...up, base, ...dn], bi = up.length;
+  const box = [[s.x0 - 12, s.y0 - 12], [s.x1 + 12, s.y0 - 12], [s.x1 + 12, s.y1 + 12], [s.x0 - 12, s.y1 + 12]];
+  return pts.map(([px, py]) => {
+    let poly = box;
+    for (const [qx, qy] of pts) {
+      if (qx === px && qy === py) continue;
+      // Halbebene: Punkte, die näher an p als an q liegen
+      const nx = qx - px, ny = qy - py, c0 = (nx * (px + qx) + ny * (py + qy)) / 2, res = [];
+      for (let i = 0; i < poly.length; i++) {
+        const a = poly[i], b = poly[(i + 1) % poly.length];
+        const da = nx * a[0] + ny * a[1] - c0, db = nx * b[0] + ny * b[1] - c0;
+        if (da <= 0) res.push(a);
+        if ((da <= 0) !== (db <= 0)) { const t = da / (da - db); res.push([a[0] + (b[0] - a[0]) * t, a[1] + (b[1] - a[1]) * t]); }
+      }
+      poly = res; if (poly.length < 3) break;
+    }
+    // Lage im Verlauf (−1 hell … +1 dunkel) → Ton aus der Tonleiter
+    const f = ((px - s.x0) / Math.max(w, 1) * 0.4 + (py - s.y0) / Math.max(h, 1) * 0.6) * 2 - 1 + (rnd() - 0.5) * 0.7;
+    const ti = Math.max(0, Math.min(ladder.length - 1, Math.round(bi + f * (f < 0 ? bi : dn.length))));
+    return [poly.map(p => [+p[0].toFixed(1), +p[1].toFixed(1)]), ladder[ti]];
+  }).filter(c => c[0].length >= 3);
+}
+
 // Mosaik (Stufe Meister): Fläche in rechteckige Kacheln zerlegen, Farbton von hell (links oben) nach dunkel (rechts unten)
 function mosaic(s, w, h, base, tone, rnd) {
-  const n = Math.max(4, Math.min(300, Math.round(s.n / 120)));
+  const n = Math.max(4, Math.min(900, Math.round(s.n / 70)));
   const cols = Math.max(1, Math.round(Math.sqrt(n * w / Math.max(h, 1))));
   const rows = Math.max(1, Math.round(n / cols));
   // Rechteck-Kacheln: gleich hohe Reihen, jede Reihe mit leicht unterschiedlich breiten Kacheln
@@ -234,7 +276,7 @@ let level = LEVELS[LS.get('mnz-level')] ? LS.get('mnz-level') : 'mittel';
 function newPicture(cat, avoidTitle, seed = (Math.random() * 2 ** 31) | 0, genIdx = null) {
   const g = generatePicture(cat, seed, avoidTitle, level, genIdx);
   const items = addShading(g.items, level, seed); // auch Leicht bekommt jetzt einige Schattenfelder
-  const { labels, tiny } = computeLabels(items, { leicht: 5, mittel: 4.5, profi: 3.8, meister: 3.4 }[level]);
+  const { labels, tiny } = computeLabels(items, { leicht: 4.5, mittel: 4, profi: 3.5, meister: 3.2 }[level], 6);
   const palette = [];
   items.forEach((it, k) => {
     if (it.t === 'r' && !tiny.includes(k) && !palette.includes(it.c)) palette.push(it.c);
@@ -518,8 +560,11 @@ function openPicture(p) {
 /* ---------- Bild anzeigen ---------- */
 /* ---------- Farbverlauf beim Ausmalen ----------
    Ist ein Feld ausgemalt und sind auch alle seine Nachbarfelder ausgemalt, verschwindet seine schwarze
-   Linie und seine Farbe geht weich in die Nachbarfarben über (unscharfe Kopie der Fläche darüber). */
-let groups = {}, neigh = {}, meltedGroups = new Set(), meltedFields = new Set(), outlineEls = {}, blendEls = [];
+   Linie und seine Farbe geht weich in die Nachbarfarben über.
+   Technik (schnell auch bei 1000 Feldern): eine Kopie ALLER Farbflächen wird als Ganzes EINMAL weichgezeichnet
+   und über das Bild gelegt – aber nur dort sichtbar, wo verlaufene Felder sind (Maske). Linien, Details
+   und noch nicht verlaufene Felder bleiben in der Maske schwarz und damit scharf. */
+let groups = {}, neigh = {}, meltedGroups = new Set(), meltedFields = new Set(), outlineEls = {}, blendEls = [], maskEls = [], maskLineEls = {};
 function computeGroups() {
   groups = {}; neigh = {};
   pic.items.forEach((it, k) => { if (it.clip != null) (groups[it.clip] = groups[it.clip] || [it.clip]).push(k); });
@@ -549,9 +594,27 @@ function updateMelt() {
     // statt schwarzer Linie eine Kante in der eigenen Farbe – schließt helle Haarlinien zwischen den Flächen
     el.style.stroke = m ? fillOf(pic.items[k].c) : '';
     const b = blendEls[k];
-    if (b) { b.classList.toggle('on', m); if (m) b.style.fill = fillOf(pic.items[k].c); }
+    if (b) b.style.fill = filled.has(k) ? fillOf(pic.items[k].c) : '#fff';
+    maskEls[k]?.classList.toggle('on', m);
   });
   for (const [p, els] of Object.entries(outlineEls)) els.forEach(el => el.classList.toggle('m', meltedGroups.has(+p)));
+  for (const [p, els] of Object.entries(maskLineEls)) els.forEach(el => el.classList.toggle('m', meltedGroups.has(+p)));
+}
+
+// Alle Elemente des Bildes in Zeichenreihenfolge ausgeben; Schattierungs-Felder (clip) gruppiert in ihrer Grundfläche
+function layerOut(items, out, emit) {
+  for (let k = 0; k < items.length; k++) {
+    const it = items[k];
+    if (it.clip != null) {
+      const p = it.clip;
+      out.push(`<g clip-path="url(#cp${p})">`);
+      while (k < items.length && items[k].clip === p) { emit(items[k], k); k++; }
+      k--;
+      out.push('</g>');
+      continue;
+    }
+    emit(it, k);
+  }
 }
 
 function renderPicture() {
@@ -559,7 +622,7 @@ function renderPicture() {
   const out = [], clips = new Set(pic.items.filter(it => it.clip != null).map(it => it.clip));
   computeGroups();
   out.push('<defs>', GLITTER_SVG, GEM_SVG,
-    '<filter id="blend" x="-20%" y="-20%" width="140%" height="140%"><feGaussianBlur stdDeviation="4"/></filter>');
+    '<filter id="blend" x="-20%" y="-20%" width="140%" height="140%"><feGaussianBlur stdDeviation="2.5"/></filter>');
   clips.forEach(k => out.push(`<clipPath id="cp${k}"><path d="${pic.items[k].d}"${pic.items[k].fr ? ` clip-rule="${pic.items[k].fr}"` : ''}/></clipPath>`));
   // Bild auf seinen Rahmen zuschneiden, damit weiche Übergänge nicht über den Rand hinauslaufen
   out.push(`<clipPath id="frame"><rect x="0" y="0" width="${W}" height="${H}"/></clipPath>`, '</defs>', '<g clip-path="url(#frame)">');
@@ -573,19 +636,38 @@ function renderPicture() {
       while (k < items.length && items[k].clip === p) run.push(k++);
       k--;
       out.push(`<g class="grp" data-grp="${p}" clip-path="url(#cp${p})">`);
-      run.forEach(j => {
-        const f = items[j].fr ? ` fill-rule="${items[j].fr}"` : '';
-        out.push(`<path class="r" data-i="${j}" d="${items[j].d}"${f}/><path class="b" data-b="${j}" d="${items[j].d}"${f}/>`);
-      });
-      out.push(`</g><g clip-path="url(#cp${p})">`);
-      run.forEach(j => out.push(`<path class="g" data-g="${j}" d="${items[j].d}"${items[j].fr ? ` fill-rule="${items[j].fr}"` : ''}/>`));
+      run.forEach(j => out.push(`<path class="r" data-i="${j}" d="${items[j].d}"${items[j].fr ? ` fill-rule="${items[j].fr}"` : ''}/>`));
       out.push('</g>');
       continue;
     }
-    if (it.t === 'r') out.push(`<path class="r" data-i="${k}" d="${it.d}"${fr}/><path class="b" data-b="${k}" d="${it.d}"${fr}/><path class="g" data-g="${k}" d="${it.d}"${fr}/>`);
+    if (it.t === 'r') out.push(`<path class="r" data-i="${k}" d="${it.d}"${fr}/>`);
     else if (it.t === 'f') out.push(`<path class="f${it.ns ? ' ns' : ''}" d="${it.d}"${fr} style="fill:${it.c}"/>`);
     else out.push(`<path class="l"${it.of != null ? ` data-of="${it.of}"` : ''} d="${it.d}" stroke-width="${it.w}"/>`);
   }
+  // Verlaufs-Ebene: weichgezeichnete Farbkopie + Glitzer, sichtbar nur durch die Maske
+  // Masken: „mm“ = verlaufene Felder (für den weichen Übergang), „gm“ = ausgemalte Felder (für den Glitzer).
+  // Linien und Details sind in beiden Masken schwarz und bleiben damit scharf sichtbar.
+  const maskOf = (id, cls) => {
+    const m = [`<mask id="${id}" maskUnits="userSpaceOnUse" x="0" y="0" width="${W}" height="${H}">`];
+    layerOut(items, m, (it, k) => {
+      const fr = it.fr ? ` fill-rule="${it.fr}"` : '';
+      if (it.t === 'r') m.push(`<path class="${cls}" data-k="${k}" d="${it.d}"${fr}/>`);
+      else if (it.t === 'f') m.push(`<path class="mf${it.ns ? ' ns' : ''}" d="${it.d}"${fr}/>`);
+      else m.push(`<path class="ml"${it.of != null ? ` data-of="${it.of}"` : ''} d="${it.d}" stroke-width="${it.w + 0.5}"/>`);
+    });
+    m.push('</mask>');
+    return m;
+  };
+  out.push(...maskOf('mm', 'mk'), ...maskOf('gm', 'gk'));
+  // Verlaufs-Ebene: Kopie aller Farbflächen, als Ganzes EINMAL weichgezeichnet
+  out.push('<g class="blendwrap" mask="url(#mm)"><g filter="url(#blend)">');
+  out.push(`<rect x="-20" y="-20" width="${W + 40}" height="${H + 40}" fill="#fff"/>`);
+  layerOut(items, out, (it, k) => {
+    if (it.t === 'r') out.push(`<path class="bc" data-b="${k}" d="${it.d}"${it.fr ? ` fill-rule="${it.fr}"` : ''}/>`);
+  });
+  out.push('</g></g>');
+  // EINE Glitzerschicht für das ganze Bild, sichtbar nur auf ausgemalten Feldern
+  out.push(`<rect class="glitall" mask="url(#gm)" x="0" y="0" width="${W}" height="${H}"/>`);
   out.push('</g>');
   for (const [k, [x, y, fs]] of Object.entries(pic.labels)) {
     out.push(`<text data-i="${k}" x="${x}" y="${y}" font-size="${fs}">${numOf(+k)}</text>`);
@@ -593,14 +675,18 @@ function renderPicture() {
   world.innerHTML = out.join('');
   regionEls = []; glitEls = [];
   world.querySelectorAll('.r').forEach(el => { regionEls[+el.dataset.i] = el; });
-  world.querySelectorAll('.g').forEach(el => { glitEls[+el.dataset.g] = el; });
-  blendEls = []; outlineEls = {};
-  world.querySelectorAll('.b').forEach(el => { blendEls[+el.dataset.b] = el; });
+  world.querySelectorAll('.gk').forEach(el => { glitEls[+el.dataset.k] = el; }); // Glitzer-Maske je Feld
+  blendEls = []; outlineEls = {}; maskEls = []; maskLineEls = {};
+  world.querySelectorAll('.bc').forEach(el => { blendEls[+el.dataset.b] = el; });
+  world.querySelectorAll('.mk').forEach(el => { maskEls[+el.dataset.k] = el; });
   world.querySelectorAll('.l[data-of]').forEach(el => { (outlineEls[el.dataset.of] = outlineEls[el.dataset.of] || []).push(el); });
+  world.querySelectorAll('.ml[data-of]').forEach(el => { (maskLineEls[el.dataset.of] = maskLineEls[el.dataset.of] || []).push(el); });
   labelEls = {};
   world.querySelectorAll('text').forEach(el => { labelEls[el.dataset.i] = el; });
   filled.forEach(k => paintRegion(k, false));
   updateMelt();
+  // Funkeln (Animation) nur bei Bildern mit nicht zu vielen Feldern – sonst wird das Handy langsam
+  if (regionEls.filter(Boolean).length > 200) svg.pauseAnimations(); else svg.unpauseAnimations();
 }
 
 function paintRegion(k, anim = true) {
@@ -715,13 +801,17 @@ function renderToCanvas(scale) {
   // Verlaufene Felder: scharf füllen, dann unscharfe Kopie darüber; ohne Linie. Glitzer danach scharf.
   const blurOn = 'filter' in ctx;
   drawItems(ctx, pic.items, {
-    line: it => { if (it.of != null && meltedGroups.has(it.of)) return false; ctx.lineWidth = it.w; },
+    line: it => {
+      // Umriss einer fertig verlaufenen Figur: fein und hell statt schwarz
+      const soft = it.of != null && meltedGroups.has(it.of);
+      ctx.lineWidth = soft ? 1.2 : it.w; ctx.globalAlpha = soft ? 0.55 : 1;
+    },
     fill: (it, k) => { ctx.fillStyle = it.t === 'f' ? it.c : (filled.has(k) ? fillOf(it.c) : '#fff'); },
     over: (it, k, p) => {
       if (meltedFields.has(k)) {
         // Kante in eigener Farbe (gegen Haarlinien), dann unscharfe Kopie darüber
         ctx.save(); ctx.strokeStyle = fillOf(it.c); ctx.lineWidth = 1.6; ctx.stroke(p); ctx.restore();
-        if (blurOn) { ctx.filter = `blur(${4 * scale}px)`; ctx.fill(p, it.fr || 'nonzero'); ctx.filter = 'none'; }
+        if (blurOn) { ctx.filter = `blur(${2.5 * scale}px)`; ctx.fill(p, it.fr || 'nonzero'); ctx.filter = 'none'; }
       }
       if (!glitter || it.t !== 'r' || !filled.has(k)) return;
       ctx.save(); ctx.fillStyle = canvasGlitter(ctx, glitter); ctx.fill(p, it.fr || 'nonzero'); ctx.restore();
@@ -817,16 +907,43 @@ async function renderGallery() {
 
 /* ---------- Zoomen & Verschieben ---------- */
 const view = { s: 1, x: 0, y: 0 };
-function applyView() { world.setAttribute('transform', `translate(${view.x} ${view.y}) scale(${view.s})`); }
+/* Flüssiges Zoomen auch bei 1000 Feldern: Während der Bewegung wird das fertig gezeichnete Bild nur per
+   CSS (Grafikkarte) verschoben/vergrößert. Erst kurz nach dem Loslassen wird es im neuen Maßstab scharf
+   neu gezeichnet („festschreiben“). */
+const shown = { s: 1, x: 0, y: 0 }; // Stand, in dem das SVG zuletzt gezeichnet wurde
+let baseM = null, baseRect = null, cssOn = false, commitTimer = 0;
+function base() {
+  if (!cssOn || !baseM) { baseM = svg.getScreenCTM(); baseRect = svg.getBoundingClientRect(); }
+  return baseM;
+}
+function commitView() {
+  clearTimeout(commitTimer);
+  world.setAttribute('transform', `translate(${view.x} ${view.y}) scale(${view.s})`);
+  Object.assign(shown, view);
+  svg.style.transform = '';
+  cssOn = false; baseM = null;
+}
+function applyView(now = false) {
+  if (now || !world.firstChild) return commitView();
+  const M = base(), b = M.a, ox = M.e - baseRect.left, oy = M.f - baseRect.top, r = view.s / shown.s;
+  const tx = ox * (1 - r) + b * (view.x - r * shown.x), ty = oy * (1 - r) + b * (view.y - r * shown.y);
+  svg.style.transformOrigin = '0 0';
+  svg.style.transform = `translate(${tx}px, ${ty}px) scale(${r})`;
+  cssOn = true;
+  clearTimeout(commitTimer);
+  commitTimer = setTimeout(commitView, 180);
+}
+window.addEventListener('resize', () => { if (!cssOn) baseM = null; });
 function clampView() {
   view.s = Math.min(5, Math.max(1, view.s));
   view.x = Math.min(0, Math.max(W - W * view.s, view.x));
   view.y = Math.min(0, Math.max(H - H * view.s, view.y));
 }
-function resetView() { view.s = 1; view.x = 0; view.y = 0; applyView(); }
+function resetView() { view.s = 1; view.x = 0; view.y = 0; applyView(true); }
+// Bildschirm → SVG-Koordinaten; während einer CSS-Bewegung mit dem Stand vor der Bewegung rechnen
 function toSvg(cx, cy) {
   const pt = svg.createSVGPoint(); pt.x = cx; pt.y = cy;
-  return pt.matrixTransform(svg.getScreenCTM().inverse());
+  return pt.matrixTransform(base().inverse());
 }
 function zoomAt(f, px, py) {
   const ns = Math.min(5, Math.max(1, view.s * f)), k = ns / view.s;
@@ -839,7 +956,7 @@ svg.addEventListener('wheel', e => { e.preventDefault(); const p = toSvg(e.clien
 
 const ptrs = new Map();
 let gest = null;
-const unit = () => 1 / svg.getScreenCTM().a;
+const unit = () => 1 / base().a;
 svg.addEventListener('pointerdown', e => {
   svg.setPointerCapture(e.pointerId);
   ptrs.set(e.pointerId, { x: e.clientX, y: e.clientY });

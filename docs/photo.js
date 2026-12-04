@@ -7,10 +7,10 @@
 
 const PHOTO_LEVELS = {
   //          Farben   kleinste Fläche (Pixel im Arbeitsraster 300×375)   Glättungsdurchgänge
-  leicht:  { k: 10, min: 300, smooth: 2 },
-  mittel:  { k: 18, min: 110, smooth: 1 },
-  profi:   { k: 26, min: 50,  smooth: 1 },
-  meister: { k: 36, min: 22,  smooth: 1 }
+  leicht:  { k: 13, min: 190, smooth: 1 },
+  mittel:  { k: 22, min: 75,  smooth: 1 },
+  profi:   { k: 30, min: 34,  smooth: 1 },
+  meister: { k: 40, min: 15,  smooth: 1 }
 };
 const PW = 300, PH = 375, PS = 4 / 3; // Arbeitsraster, Skalierung auf das Bildformat 400×500
 

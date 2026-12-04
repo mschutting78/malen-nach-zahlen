@@ -78,15 +78,20 @@ function addShading(items, level, seed) {
     if (!s) st.set(id, s = { n: 0, x0: x, x1: x, y0: y, y1: y });
     s.n++; if (x < s.x0) s.x0 = x; if (x > s.x1) s.x1 = x; if (y < s.y0) s.y0 = y; if (y > s.y1) s.y1 = y;
   }
-  const minShade = level === 'mittel' ? 800 : level === 'profi' ? 400 : 450;
-  const minLight = level === 'profi' ? 900 : level === 'mittel' ? 2200 : Infinity;
+  // Schwierigkeit: je höher die Stufe, desto kleinere Flächen bekommen Schatten, Licht und Verlaufsstreifen
+  const L = {
+    leicht:  { shade: 2500, light: 6000, extra: Infinity, mosaic: Infinity, band: [4000, 60, 45, 6] },
+    mittel:  { shade: 500,  light: 1400, extra: 3000,     mosaic: Infinity, band: [900, 34, 22, 15] },
+    profi:   { shade: 300,  light: 650,  extra: 1600,     mosaic: Infinity, band: [500, 26, 15, 24] },
+    meister: { shade: 300,  light: Infinity, extra: Infinity, mosaic: 600, band: null }
+  }[level] || {};
+  const minShade = L.shade, minLight = L.light;
   // Große Figurenteile bekommen zusätzlich einen tieferen Schatten und einen zweiten Lichtpunkt
-  const minExtra = level === 'profi' ? 2500 : level === 'mittel' ? 5000 : Infinity;
-  const minMosaic = level === 'meister' ? 900 : Infinity;
+  const minExtra = L.extra;
+  const minMosaic = L.mosaic;
   // Farbverlauf: große Flächen werden in Streifen von hell (oben) nach dunkel (unten) geteilt
-  // Anzahl Streifen nach Höhe der Fläche: mittel ca. alle 28 px, profi ca. alle 19 px
-  const bandCount = (n, h) => level === 'mittel' ? (n >= 1200 && h >= 40 ? Math.min(12, Math.max(3, Math.round(h / 28))) : 0)
-    : level === 'profi' ? (n >= 700 && h >= 30 ? Math.min(18, Math.max(3, Math.round(h / 19))) : 0) : 0;
+  // band = [Mindestfläche, Mindesthöhe, Streifenhöhe in px, höchstens Streifen]
+  const bandCount = (n, h) => L.band && n >= L.band[0] && h >= L.band[1] ? Math.min(L.band[3], Math.max(3, Math.round(h / L.band[2]))) : 0;
   const out = [];
   items.forEach((it, k) => {
     const idx = out.length;
@@ -171,7 +176,7 @@ function gradientBands(s, w, h, base, n, rnd) {
 
 // Mosaik (Stufe Meister): Fläche in rechteckige Kacheln zerlegen, Farbton von hell (links oben) nach dunkel (rechts unten)
 function mosaic(s, w, h, base, tone, rnd) {
-  const n = Math.max(4, Math.min(220, Math.round(s.n / 180)));
+  const n = Math.max(4, Math.min(300, Math.round(s.n / 120)));
   const cols = Math.max(1, Math.round(Math.sqrt(n * w / Math.max(h, 1))));
   const rows = Math.max(1, Math.round(n / cols));
   // Rechteck-Kacheln: gleich hohe Reihen, jede Reihe mit leicht unterschiedlich breiten Kacheln
@@ -228,8 +233,8 @@ let level = LEVELS[LS.get('mnz-level')] ? LS.get('mnz-level') : 'mittel';
 
 function newPicture(cat, avoidTitle, seed = (Math.random() * 2 ** 31) | 0, genIdx = null) {
   const g = generatePicture(cat, seed, avoidTitle, level, genIdx);
-  const items = level === 'leicht' ? g.items : addShading(g.items, level, seed);
-  const { labels, tiny } = computeLabels(items, { leicht: 5.5, mittel: 5, profi: 4.2, meister: 3.8 }[level]);
+  const items = addShading(g.items, level, seed); // auch Leicht bekommt jetzt einige Schattenfelder
+  const { labels, tiny } = computeLabels(items, { leicht: 5, mittel: 4.5, profi: 3.8, meister: 3.4 }[level]);
   const palette = [];
   items.forEach((it, k) => {
     if (it.t === 'r' && !tiny.includes(k) && !palette.includes(it.c)) palette.push(it.c);
@@ -467,7 +472,7 @@ $('photoIn').onchange = async e => {
     const r = await photoToPicture(file, level, msg => { $('busyMsg').textContent = msg; });
     $('busyMsg').textContent = 'Zahlen werden verteilt …';
     await new Promise(res => setTimeout(res, 0));
-    const { labels, tiny } = computeLabels(r.items, { leicht: 4.5, mittel: 3.5, profi: 3, meister: 2.6 }[level], 4.5);
+    const { labels, tiny } = computeLabels(r.items, { leicht: 4, mittel: 3.2, profi: 2.8, meister: 2.4 }[level], 4.5);
     const palette = [];
     r.items.forEach((it, k) => { if (!tiny.includes(k) && !palette.includes(it.c)) palette.push(it.c); });
     palette.sort((a, b) => colorKey(a) - colorKey(b));

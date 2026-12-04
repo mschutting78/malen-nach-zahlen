@@ -44,7 +44,7 @@ function drawItems(ctx, items, style) {
     if (it.clip != null) { ctx.save(); ctx.clip(new Path2D(items[it.clip].d), items[it.clip].fr || 'nonzero'); }
     style.fill(it, k); ctx.fill(p, it.fr || 'nonzero');
     if (style.over) style.over(it, k, p);
-    if (style.stroke(it)) ctx.stroke(p);
+    if (style.stroke(it, k)) ctx.stroke(p);
     if (it.clip != null) ctx.restore();
   });
 }
@@ -152,7 +152,8 @@ function gradientBands(s, w, h, base, n, rnd) {
   const lo = up.length ? 0 : ladder.indexOf(base), hi = ladder.length - 1;
   const merged = Array.from({ length: n }, (_, i) => ({ c: ladder[Math.round(lo + (hi - lo) * i / Math.max(1, n - 1))], k: 1 }));
   const tilt = (rnd() - 0.5) * 0.35, amp = Math.min(7, h / n * 0.18), ph = rnd() * 6, cx = (s.x0 + s.x1) / 2;
-  const X0 = s.x0 - 12, X1 = s.x1 + 12, step = Math.max(18, (X1 - X0) / 10);
+  // weit über den Rand hinaus, damit beim weichen Verlauf kein heller Saum entsteht
+  const X0 = s.x0 - 40, X1 = s.x1 + 40, step = Math.max(18, (X1 - X0) / 12);
   const edge = (y) => { const pts = []; for (let x = X0; x <= X1 + 0.1; x += step) pts.push([x, y + tilt * (x - cx) + Math.sin(x / 23 + ph) * amp]); return pts; };
   const res = []; let done = 0;
   merged.forEach(({ c, k }, i) => {
@@ -479,17 +480,65 @@ function openPicture(p) {
 }
 
 /* ---------- Bild anzeigen ---------- */
+/* ---------- Farbverlauf beim Ausmalen ----------
+   Schattierungs-Felder (Streifen, Schatten, Licht) gehören zu einer Gruppe (= ihre Grundfläche).
+   Sind zwei benachbarte Felder einer Gruppe ausgemalt, verschwindet die Linie dazwischen.
+   Ist die ganze Gruppe fertig, verschwimmen die Farben weich ineinander. */
+let groups = {}, neigh = {}, meltedGroups = new Set(), meltedFields = new Set();
+function computeGroups() {
+  groups = {}; neigh = {};
+  pic.items.forEach((it, k) => { if (it.clip != null) (groups[it.clip] = groups[it.clip] || [it.clip]).push(k); });
+  if (!Object.keys(groups).length) return;
+  // Nachbarn über die (dicken) Linien hinweg finden: Pixel in 5 px Abstand gehören zu einem anderen Feld
+  const own = rasterOwners(pic.items), grpOf = {};
+  for (const [p, ks] of Object.entries(groups)) ks.forEach(k => { grpOf[k + 1] = +p; });
+  const add = (a, b) => { (neigh[a] = neigh[a] || new Set()).add(b); };
+  for (let y = 0; y < H - 5; y += 2) for (let x = 0; x < W - 5; x += 2) {
+    const a = own[y * W + x]; if (!a || grpOf[a] == null) continue;
+    for (const q of [y * W + x + 5, (y + 5) * W + x]) {
+      const b = own[q];
+      if (b && b !== a && grpOf[b] === grpOf[a]) { add(a - 1, b - 1); add(b - 1, a - 1); }
+    }
+  }
+}
+function updateMelt() {
+  meltedFields = new Set(); meltedGroups = new Set();
+  for (const [p, ks] of Object.entries(groups)) {
+    if (ks.every(k => filled.has(k))) { meltedGroups.add(+p); ks.forEach(k => meltedFields.add(k)); continue; }
+    ks.forEach(k => { if (filled.has(k) && [...(neigh[k] || [])].every(n => filled.has(n))) meltedFields.add(k); });
+  }
+  if (!world.firstChild) return;
+  regionEls.forEach((el, k) => el && el.classList.toggle('m', meltedFields.has(k)));
+  world.querySelectorAll('.grp').forEach(g => g.classList.toggle('melt', meltedGroups.has(+g.dataset.grp)));
+}
+
 function renderPicture() {
   const out = [], clips = new Set(pic.items.filter(it => it.clip != null).map(it => it.clip));
-  out.push('<defs>', GLITTER_SVG, GEM_SVG);
+  computeGroups();
+  out.push('<defs>', GLITTER_SVG, GEM_SVG,
+    '<filter id="blend" x="-10%" y="-10%" width="120%" height="120%"><feGaussianBlur stdDeviation="4" edgeMode="duplicate"/></filter>');
   clips.forEach(k => out.push(`<clipPath id="cp${k}"><path d="${pic.items[k].d}"${pic.items[k].fr ? ` clip-rule="${pic.items[k].fr}"` : ''}/></clipPath>`));
   out.push('</defs>');
-  pic.items.forEach((it, k) => {
-    const fr = (it.fr ? ` fill-rule="${it.fr}"` : '') + (it.clip != null ? ` clip-path="url(#cp${it.clip})"` : '');
+  const items = pic.items;
+  for (let k = 0; k < items.length; k++) {
+    const it = items[k], fr = it.fr ? ` fill-rule="${it.fr}"` : '';
+    if (it.clip != null) {
+      // zusammenhängende Schattierungs-Felder einer Fläche: Farben in eine Gruppe (für den Verlauf),
+      // Glitzer in eine eigene Gruppe darüber (bleibt scharf)
+      const p = it.clip, run = [];
+      while (k < items.length && items[k].clip === p) run.push(k++);
+      k--;
+      out.push(`<g class="grp" data-grp="${p}" clip-path="url(#cp${p})">`);
+      run.forEach(j => out.push(`<path class="r" data-i="${j}" d="${items[j].d}"${items[j].fr ? ` fill-rule="${items[j].fr}"` : ''}/>`));
+      out.push(`</g><g clip-path="url(#cp${p})">`);
+      run.forEach(j => out.push(`<path class="g" data-g="${j}" d="${items[j].d}"${items[j].fr ? ` fill-rule="${items[j].fr}"` : ''}/>`));
+      out.push('</g>');
+      continue;
+    }
     if (it.t === 'r') out.push(`<path class="r" data-i="${k}" d="${it.d}"${fr}/><path class="g" data-g="${k}" d="${it.d}"${fr}/>`);
     else if (it.t === 'f') out.push(`<path class="f${it.ns ? ' ns' : ''}" d="${it.d}"${fr} style="fill:${it.c}"/>`);
     else out.push(`<path class="l" d="${it.d}" stroke-width="${it.w}"/>`);
-  });
+  }
   for (const [k, [x, y, fs]] of Object.entries(pic.labels)) {
     out.push(`<text data-i="${k}" x="${x}" y="${y}" font-size="${fs}">${numOf(+k)}</text>`);
   }
@@ -500,6 +549,7 @@ function renderPicture() {
   labelEls = {};
   world.querySelectorAll('text').forEach(el => { labelEls[el.dataset.i] = el; });
   filled.forEach(k => paintRegion(k, false));
+  updateMelt();
 }
 
 function paintRegion(k, anim = true) {
@@ -572,6 +622,7 @@ function tapAt(cx, cy) {
   }
   filled.add(k);
   paintRegion(k);
+  updateMelt();
   pic.started = true;
   LS.set('mnz-last', pic.id);
   updateProgress();
@@ -610,15 +661,26 @@ function renderToCanvas(scale) {
   ctx.scale(scale, scale);
   ctx.fillStyle = '#fff'; ctx.fillRect(0, 0, W, H);
   ctx.lineJoin = 'round'; ctx.lineCap = 'round'; ctx.strokeStyle = '#3d3d3d';
+  // Weich verlaufene Gruppen: erst die Farben unscharf zeichnen, Glitzer danach scharf darüber
+  const blurOn = 'filter' in ctx;
   drawItems(ctx, pic.items, {
     line: it => { ctx.lineWidth = it.w; },
-    fill: (it, k) => { ctx.fillStyle = it.t === 'f' ? it.c : (filled.has(k) ? fillOf(it.c) : '#fff'); },
+    fill: (it, k) => {
+      ctx.fillStyle = it.t === 'f' ? it.c : (filled.has(k) ? fillOf(it.c) : '#fff');
+      ctx.filter = blurOn && it.clip != null && meltedGroups.has(it.clip) ? `blur(${4 * scale}px)` : 'none';
+    },
     over: (it, k, p) => {
+      ctx.filter = 'none';
       if (!glitter || it.t !== 'r' || !filled.has(k)) return;
       ctx.save(); ctx.fillStyle = canvasGlitter(ctx, glitter); ctx.fill(p, it.fr || 'nonzero'); ctx.restore();
     },
-    stroke: it => { ctx.lineWidth = it.t === 'f' ? 1.5 : 2; return !(it.t === 'f' && it.ns); }
+    stroke: (it, k) => {
+      ctx.filter = 'none';
+      if (meltedFields.has(k)) return false;
+      ctx.lineWidth = it.t === 'f' ? 1.5 : 2; return !(it.t === 'f' && it.ns);
+    }
   });
+  ctx.filter = 'none';
   return cv;
 }
 

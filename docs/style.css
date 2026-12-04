@@ -147,3 +147,7 @@ button { font: inherit; color: inherit; border: 0; background: none; cursor: poi
 .tile.pick { cursor: pointer; }
 .tile.pick:active { transform: translateY(3px) scale(.98); box-shadow: 0 1px 0 var(--line); }
 .grid .more { grid-column: 1 / -1; justify-self: center; width: auto; padding: 15px 30px; margin-top: 6px; }
+
+/* Farbverlauf: Linie zwischen zwei fertigen Nachbarfeldern weg, fertige Gruppe weich verlaufen */
+#world .r.m { stroke: none; }
+#world .grp.melt { filter: url(#blend); }

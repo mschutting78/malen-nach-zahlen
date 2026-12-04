@@ -149,7 +149,14 @@ button { font: inherit; color: inherit; border: 0; background: none; cursor: poi
 .grid .more { grid-column: 1 / -1; justify-self: center; width: auto; padding: 15px 30px; margin-top: 6px; }
 
 /* Farbverlauf: fertiges Feld mit fertigen Nachbarn – Linie weg, unscharfe Kopie lässt die Farben ineinanderlaufen */
-#world .r.m { stroke: none; }
+#world .r.m { stroke-width: 1.6; }
 #world .b { display: none; stroke: none; pointer-events: none; }
 #world .b.on { display: inline; filter: url(#blend); }
 #world .l.m { display: none; }
+
+/* Eigenes Foto */
+#svg.thin #world .r { stroke-width: 1.1; }
+#svg.thin #world text { font-weight: 700; }
+#busy .card { text-align: center; }
+.spin { display: inline-block; animation: spin 1.4s linear infinite; }
+@keyframes spin { to { transform: rotate(360deg); } }

@@ -373,7 +373,7 @@ function renderHome() {
       const b = document.createElement('button');
       b.className = 'cat'; b.style.background = c.color;
       b.innerHTML = `<span class="e">${c.emoji}</span>${c.name}`;
-      b.onclick = () => openPick(key);
+      b.onclick = () => c.photo ? pickPhoto() : openPick(key);
       box.appendChild(b);
     });
     const b = document.createElement('button');
@@ -458,8 +458,37 @@ function drawPickThumb(t) {
   t.querySelector('.meta span').textContent = g.title;
 }
 
+/* ---------- Eigenes Foto ---------- */
+function pickPhoto() { const inp = $('photoIn'); inp.value = ''; inp.click(); }
+$('photoIn').onchange = async e => {
+  const file = e.target.files && e.target.files[0]; if (!file) return;
+  const busy = $('busy'); busy.hidden = false;
+  try {
+    const r = await photoToPicture(file, level, msg => { $('busyMsg').textContent = msg; });
+    $('busyMsg').textContent = 'Zahlen werden verteilt …';
+    await new Promise(res => setTimeout(res, 0));
+    const { labels, tiny } = computeLabels(r.items, { leicht: 5.5, mittel: 4.5, profi: 4, meister: 3.6 }[level]);
+    const palette = [];
+    r.items.forEach((it, k) => { if (!tiny.includes(k) && !palette.includes(it.c)) palette.push(it.c); });
+    palette.sort((a, b) => colorKey(a) - colorKey(b));
+    pic = {
+      id: 'p' + Date.now().toString(36) + Math.random().toString(36).slice(2, 6),
+      cat: 'foto', title: 'Mein Foto', photo: true, original: r.thumb, seed: 0, level,
+      created: Date.now(), updated: Date.now(),
+      items: r.items, labels, palette, filled: tiny.slice(), pre: tiny.length, done: false, started: false
+    };
+    busy.hidden = true;
+    openPicture(pic);
+  } catch (err) {
+    busy.hidden = true;
+    toast('Das Foto hat leider nicht geklappt 😕');
+    console.error(err);
+  }
+};
+
 function startNew(cat, avoidTitle) {
-  const keys = Object.keys(CATEGORIES);
+  if (cat === 'foto') return pickPhoto();
+  const keys = Object.keys(CATEGORIES).filter(k => CATEGORIES[k].gens.length);
   const c = cat || keys[Math.floor(Math.random() * keys.length)];
   pic = newPicture(c, avoidTitle);
   pic.surprise = !cat;
@@ -512,6 +541,8 @@ function updateMelt() {
     if (!el) return;
     const m = meltedFields.has(k);
     el.classList.toggle('m', m);
+    // statt schwarzer Linie eine Kante in der eigenen Farbe – schließt helle Haarlinien zwischen den Flächen
+    el.style.stroke = m ? fillOf(pic.items[k].c) : '';
     const b = blendEls[k];
     if (b) { b.classList.toggle('on', m); if (m) b.style.fill = fillOf(pic.items[k].c); }
   });
@@ -519,6 +550,7 @@ function updateMelt() {
 }
 
 function renderPicture() {
+  svg.classList.toggle('thin', !!pic.photo); // Fotos: viele kleine Felder → dünnere Linien
   const out = [], clips = new Set(pic.items.filter(it => it.clip != null).map(it => it.clip));
   computeGroups();
   out.push('<defs>', GLITTER_SVG, GEM_SVG,
@@ -681,15 +713,17 @@ function renderToCanvas(scale) {
     line: it => { if (it.of != null && meltedGroups.has(it.of)) return false; ctx.lineWidth = it.w; },
     fill: (it, k) => { ctx.fillStyle = it.t === 'f' ? it.c : (filled.has(k) ? fillOf(it.c) : '#fff'); },
     over: (it, k, p) => {
-      if (blurOn && meltedFields.has(k)) {
-        ctx.filter = `blur(${4 * scale}px)`; ctx.fill(p, it.fr || 'nonzero'); ctx.filter = 'none';
+      if (meltedFields.has(k)) {
+        // Kante in eigener Farbe (gegen Haarlinien), dann unscharfe Kopie darüber
+        ctx.save(); ctx.strokeStyle = fillOf(it.c); ctx.lineWidth = 1.6; ctx.stroke(p); ctx.restore();
+        if (blurOn) { ctx.filter = `blur(${4 * scale}px)`; ctx.fill(p, it.fr || 'nonzero'); ctx.filter = 'none'; }
       }
       if (!glitter || it.t !== 'r' || !filled.has(k)) return;
       ctx.save(); ctx.fillStyle = canvasGlitter(ctx, glitter); ctx.fill(p, it.fr || 'nonzero'); ctx.restore();
     },
     stroke: (it, k) => {
       if (meltedFields.has(k)) return false;
-      ctx.lineWidth = it.t === 'f' ? 1.5 : 2; return !(it.t === 'f' && it.ns);
+      ctx.lineWidth = it.t === 'f' ? 1.5 : pic.photo ? 1.1 : 2; return !(it.t === 'f' && it.ns);
     }
   });
   ctx.filter = 'none';
